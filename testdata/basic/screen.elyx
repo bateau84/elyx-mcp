@@ -1,0 +1,5 @@
+import "controls.elyx" as C
+export main = frame {width: 320px, height: 40px, children: [bar]}
+bar = frame : C.progress {left: 10px, top: 10px, height: 5px, connections: [{target: modal, label: "Show details"}]}
+modal = frame {width: 320px, height: 40px, top: 60px, children: [secondary]}
+secondary = frame : C.progress {left: 10px, top: 10px}

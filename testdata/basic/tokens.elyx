@@ -1,0 +1,1 @@
+export colors = tokens { accent: #6042CD, other: #221144 }

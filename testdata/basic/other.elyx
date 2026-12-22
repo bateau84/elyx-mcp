@@ -1,0 +1,2 @@
+import "controls.elyx" as C
+unused = frame : C.unrelated {}

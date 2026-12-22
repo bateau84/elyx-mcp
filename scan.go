@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+func walk(n object, visit func(object)) {
+	visit(n)
+	children, _ := n["children"].([]any)
+	for _, child := range children {
+		if c, ok := child.(object); ok {
+			walk(c, visit)
+		}
+	}
+}
+
+type scope struct {
+	Path    string            `json:"path,omitempty" jsonschema:"Restrict inspection to this design file"`
+	Context map[string]string `json:"context,omitempty"`
+	Limit   int               `json:"limit,omitempty" jsonschema:"Max matches (default 50 up to 500)"`
+}
+type findInput struct {
+	scope
+	Ref          string `json:"ref,omitempty"`
+	Override     string `json:"overridePath,omitempty"`
+	At           string `json:"at,omitempty" jsonschema:"Board coordinates x,y"`
+	In           string `json:"in,omitempty" jsonschema:"Board rectangle x,y,width,height"`
+	Query        string `json:"query,omitempty" jsonschema:"Substring of a name or metadata value"`
+	ClickThrough bool   `json:"clickThrough,omitempty"`
+}
+
+func (p project) find(ctx context.Context, in findInput) (object, error) {
+	count := 0
+	for _, v := range []string{in.Ref, in.At, in.In, in.Query} {
+		if v != "" {
+			count++
+		}
+	}
+	if count != 1 {
+		return nil, errors.New("choose one of ref, at, in or query")
+	}
+	if in.Query != "" {
+		if in.Override != "" || in.ClickThrough {
+			return nil, errors.New("query cannot use spatial or override flags")
+		}
+		q := strings.ToLower(in.Query)
+		return p.scan(ctx, in.scope, func(n object, emit func(object)) {
+			name, _ := n["name"].(string)
+			meta, _ := n["meta"].(object)
+			match := strings.Contains(strings.ToLower(name), q)
+			for _, v := range meta {
+				match = match || strings.Contains(strings.ToLower(fmt.Sprint(v)), q)
+			}
+			if match {
+				emit(object{"name": name, "meta": meta})
+			}
+		})
+	}
+	a, e := p.args("find", selection{in.Path, in.Ref, in.Override, in.Context})
+	if e != nil {
+		return nil, e
+	}
+	if in.At != "" {
+		a = append(a, "--at="+in.At)
+	}
+	if in.In != "" {
+		a = append(a, "--in="+in.In)
+	}
+	if in.ClickThrough {
+		a = append(a, "--click-through")
+	}
+	d, e := p.json(ctx, a...)
+	if e != nil {
+		return nil, e
+	}
+	limit, e := in.bound()
+	if e != nil {
+		return nil, e
+	}
+	rows, _ := d["results"].([]any)
+	d["truncated"] = len(rows) > limit
+	if len(rows) > limit {
+		d["results"] = rows[:limit]
+	}
+	return d, nil
+}
+
+type referenceInput struct {
+	scope
+	Address   string `json:"address" jsonschema:"Exact project-relative path#declaration or code metadata address"`
+	Direction string `json:"direction,omitempty" jsonschema:"incoming (default) or outgoing"`
+}
+
+func (p project) references(ctx context.Context, in referenceInput) (object, error) {
+	if in.Address == "" {
+		return nil, errors.New("address required")
+	}
+	if in.Direction == "" {
+		in.Direction = "incoming"
+	}
+	if in.Direction != "incoming" && in.Direction != "outgoing" {
+		return nil, errors.New("unrecognized direction")
+	}
+	return p.scan(ctx, in.scope, func(n object, emit func(object)) {
+		src := p.address(n)
+		if in.Direction == "outgoing" && src != in.Address {
+			return
+		}
+		edge := func(kind, dst string) {
+			if dst != "" && (in.Direction == "outgoing" || dst == in.Address) {
+				emit(object{"relation": kind, "destination": dst})
+			}
+		}
+		if inst, ok := n["instanceOf"].(object); ok {
+			file, _ := inst["file"].(string)
+			symbol, _ := inst["symbol"].(string)
+			if file != "" && symbol != "" {
+				edge("instance_of", p.relative(file)+"#"+symbol)
+			}
+		}
+		meta, _ := n["meta"].(object)
+		if code, ok := meta["code"].(string); ok {
+			edge("implemented_by", code)
+		}
+		if doc, ok := meta["document"].(string); ok {
+			edge("references_document", doc)
+		}
+		children, _ := n["children"].([]any)
+		for _, v := range children {
+			child, _ := v.(object)
+			edge("contains", p.address(child))
+		}
+		tokens := map[string]bool{}
+		for k, v := range n {
+			if k != "children" && k != "meta" {
+				bindings(v, tokens)
+			}
+		}
+		names := []string{}
+		for name := range tokens {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			file, sym, ok := strings.Cut(name, "#")
+			if ok {
+				edge("uses_token", p.relative(file)+"#"+sym)
+			}
+		}
+	})
+}
+
+func bindings(v any, set map[string]bool) {
+	switch x := v.(type) {
+	case object:
+		if t, ok := x["token"].(string); ok {
+			if _, ok := x["value"]; ok {
+				set[t] = true
+			}
+		}
+		for _, field := range x {
+			bindings(field, set)
+		}
+	case []any:
+		for _, field := range x {
+			bindings(field, set)
+		}
+	}
+}
+
+func (p project) address(n object) string {
+	t, _ := n["target"].(object)
+	file, _ := t["filePath"].(string)
+	ref, _ := t["sourceRef"].(string)
+	if file == "" || ref == "" {
+		return ""
+	}
+	return p.relative(file) + "#" + ref
+}
+
+func (s scope) bound() (int, error) {
+	if s.Limit == 0 {
+		return 50, nil
+	}
+	if s.Limit < 1 || s.Limit > 500 {
+		return 0, errors.New("limit must be 1..500")
+	}
+	return s.Limit, nil
+}
+
+// Rebuild only for this query. Keep incomplete answers distinguishable from empty ones.
+func (p project) scan(ctx context.Context, s scope, match func(object, func(object))) (object, error) {
+	limit, e := s.bound()
+	if e != nil {
+		return nil, e
+	}
+	rows := []object{}
+	failures := []string{}
+	scanned := 0
+	truncated := false
+	inspect := func(path string) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if scanned >= 200 {
+			truncated = true
+			return fs.SkipAll
+		}
+		scanned++
+		d, err := p.tree(ctx, treeInput{selection: selection{Path: path, Context: s.Context}, Depth: "full"})
+		if err != nil {
+			if s.Path != "" {
+				return err
+			}
+			failures = append(failures, path)
+			return nil
+		}
+		walk(d["tree"].(object), func(n object) {
+			if truncated || p.address(n) == "" {
+				return
+			}
+			match(n, func(row object) {
+				if len(rows) >= limit {
+					truncated = true
+					return
+				}
+				row["source"] = p.address(n)
+				row["target"] = n["target"]
+				row["board"] = path
+				row["contexts"] = d["contexts"]
+				rows = append(rows, row)
+			})
+		})
+		if truncated {
+			return fs.SkipAll
+		}
+		return nil
+	}
+	if s.Path != "" {
+		e = inspect(s.Path)
+	} else {
+		e = filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if d.IsDir() && path != p.root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "elyx_deps") {
+				return fs.SkipDir
+			}
+			if d.Type().IsRegular() && filepath.Ext(path) == ".elyx" {
+				rel, err := filepath.Rel(p.root, path)
+				if err != nil {
+					return err
+				}
+				return inspect(rel)
+			}
+			return nil
+		})
+	}
+	if e != nil && e != fs.SkipAll {
+		return nil, e
+	}
+	return object{"results": rows, "scanned": scanned, "failed": failures, "truncated": truncated, "partial": truncated || len(failures) > 0}, nil
+}

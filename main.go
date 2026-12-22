@@ -1,0 +1,160 @@
+// Command elyx-mcp exposes a local Elyx workspace over MCP stdio.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type object = map[string]any
+type project struct {
+	root, bin string
+	slots     chan struct{}
+}
+
+func main() {
+	root := flag.String("root", ".", "trusted project directory")
+	bin := flag.String("elyx", "elyx", "Elyx executable")
+	flag.Parse()
+	dir, err := filepath.Abs(*root)
+	if err != nil {
+		log.Fatal(err)
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if st, e := os.Stat(dir); e != nil || !st.IsDir() {
+		log.Fatal("invalid project directory")
+	}
+	exe, err := exec.LookPath(*bin)
+	if err != nil {
+		log.Fatal(err)
+	}
+	exe, err = filepath.Abs(exe)
+	if err != nil {
+		log.Fatal(err)
+	}
+	p := project{dir, exe, make(chan struct{}, 2)}
+	if err := p.server().Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func register[I any](s *mcp.Server, name, desc string, f func(context.Context, I) (object, error)) {
+	mcp.AddTool(s, tool(name, desc), func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, object, error) {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		data, err := f(ctx, in)
+		return nil, data, err
+	})
+}
+
+func tool(name, desc string) *mcp.Tool {
+	return &mcp.Tool{Name: name, Description: desc, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}
+}
+
+func (p project) server() *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "elyx-mcp", Version: "0.1.0"}, nil)
+	register(s, "design_tree", "Resolve a design file or occurrence. Use fields for a compact node projection.", p.tree)
+	register(s, "design_find", "Find by ref, board point (at), rectangle (in), or search resolved names and metadata by query.", p.find)
+	register(s, "design_tokens", "Export public tokens from a file. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
+	register(s, "design_diagnostics", "Validate a file or the workspace. Importers are candidate files only.", p.diagnostics)
+	register(s, "design_references", "Find incoming or outgoing matches for a path#symbol, token or code address. Scans resolved occurrences in the requested context.", p.references)
+	mcp.AddTool(s, tool("design_render", "Return a PNG of a file or occurrence. Optional base compares it with a Git revision."), p.render)
+	return s
+}
+
+// Only direct input files are checked here. The CLI itself resolves imports.
+func (p project) file(name string) error {
+	if !filepath.IsLocal(name) || filepath.Clean(name) != name || strings.HasPrefix(name, "-") || filepath.Ext(name) != ".elyx" {
+		return fmt.Errorf("expected project-relative .elyx path: %q", name)
+	}
+	path := filepath.Join(p.root, name)
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	if real != path {
+		return errors.New("symlinked targets are unsupported")
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return errors.New("expected regular file")
+	}
+	return nil
+}
+
+type limited struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *limited) Write(v []byte) (int, error) {
+	if len(v) > b.max-b.buf.Len() {
+		return 0, errors.New("Elyx output limit exceeded")
+	}
+	return b.buf.Write(v)
+}
+
+func (p project) run(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	select {
+	case p.slots <- struct{}{}:
+		defer func() { <-p.slots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	cmd := exec.CommandContext(ctx, p.bin, args...)
+	cmd.Dir = p.root
+	cmd.WaitDelay = time.Second
+	out, stderr := &limited{max: 8 << 20}, &limited{max: 8192}
+	cmd.Stdout, cmd.Stderr = out, stderr
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		// Elyx returns 1 for findings as well as scan failures.
+		if args[0] == "diagnostics" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && json.Valid(out.buf.Bytes()) {
+			return out.buf.Bytes(), nil
+		}
+		return nil, fmt.Errorf("elyx %s: %w %s", args[0], err, strings.TrimSpace(stderr.buf.String()))
+	}
+	return out.buf.Bytes(), nil
+}
+
+func (p project) json(ctx context.Context, args ...string) (object, error) {
+	b, e := p.run(ctx, args...)
+	if e != nil {
+		return nil, e
+	}
+	var data object
+	if err := json.Unmarshal(b, &data); err != nil || data == nil {
+		return nil, fmt.Errorf("invalid JSON object from elyx %s", args[0])
+	}
+	return data, nil
+}
+
+func (p project) relative(path string) string {
+	if rel, e := filepath.Rel(p.root, path); e == nil && filepath.IsLocal(rel) {
+		return filepath.ToSlash(rel)
+	}
+	return path
+}
