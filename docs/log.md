@@ -7,3 +7,4 @@ type: Log
 ## 2026-12-22
 
 - Added the [draft anchor](/docs/anchors/design-traceability.md), acceptance criteria, user journeys and inspection contracts. Recorded the [live composition result](/docs/architecture/qualification/qr-001-live-composition.md).
+- Qualified [nested selections, token identity and incomplete joins](/docs/architecture/qualification/qr-002-boundaries.md). The progress probe now validates both design results before looking up code.

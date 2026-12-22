@@ -5,36 +5,10 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
+import {compose} from './compose.mjs'
 
+const missingCode = process.argv.includes('--missing-code')
 await run()
-
-// This function is sent as source to OpenCode. Only catalog tools run inside it.
-async function compose(root) {
-  const decode = x => typeof x==='string' ? JSON.parse(x) : x
-  const refs = decode(await tools.okf.external_references({expected_root:root,document:'progress.md'}))
-  const targets = refs.references.filter(r=>r.relation==='illustrated_by')
-  const definitions = new Map()
-  const branches = await Promise.all(targets.map(async ref=>{
-    const {tree,contexts}=decode(await tools.elyx.design_tree({path:ref.path,ref:ref.symbol,
-      fields:['instanceOf','meta','resolvedSize','style']}))
-    const rel=file=>file.startsWith(root+'/')?file.slice(root.length+1):file
-    const fill=tree.style.fills[0].color
-    const design={occurrence:rel(tree.target.filePath)+'#'+tree.target.sourceRef,
-      override:tree.target.overridePath,component:rel(tree.instanceOf.file)+'#'+tree.instanceOf.symbol,
-      contexts,height:tree.resolvedSize.height,token:rel(fill.token),value:fill.value,code:tree.meta?.code}
-    if (design.occurrence!==ref.path+'#'+ref.symbol || !design.code) throw Error('unresolved occurrence')
-    const [file,symbol] = design.code.split('#')
-    if (!definitions.has(design.code)) {
-      definitions.set(design.code,tools.intel.symbol_definition({project_root:root,file,symbol}))
-    }
-    const result=decode(await definitions.get(design.code))
-    if(result.index_status!=='fresh'||result.incomplete) throw Error('incomplete index')
-    const hits=result.definitions.filter(d=>(d.file===file||d.file===root+'/'+file)&&d.symbol_name===symbol)
-    if(hits.length!==1) throw Error('missing or ambiguous definition')
-    return {design,definition:{file,symbol,row:hits[0].line}}
-  }))
-  return {document:'progress.md',branches}
-}
 
 async function run() {
   const binary=(key,name)=>{
@@ -70,8 +44,8 @@ The main indicator is compact. The dialog retains the shared height.
 `)
     write('progress.js','// @elyx controls.elyx#progress\nexport function drawProgress(bar, done) { bar.value = done }\n')
     write('controls.elyx',`export colors = tokens { accent: #6042CD }
-export progress = frame { width: 300px, height: 7px, fill: colors.accent,
- meta: { code: "progress.js#drawProgress" } }
+export progress = frame { width: 300px, height: 7px, fill: colors.accent
+ ${missingCode ? '' : ', meta: { code: "progress.js#drawProgress" }'} }
 `)
     write('screen.elyx',`import "controls.elyx" as Controls
 main = frame { width: 320px, height: 40px, children: [bar] }
@@ -80,7 +54,10 @@ modal = frame { width: 320px, height: 40px, top: 60px, children: [secondary] }
 secondary = frame : Controls.progress { left: 10px, top: 10px }
 `)
     execFileSync(cli,['diagnostics','screen.elyx'],{cwd:root})
-    const code='return await ('+compose.toString()+')('+JSON.stringify(root)+')'
+    const invoke='await ('+compose.toString()+')('+JSON.stringify(root)+', tools)'
+    const code=missingCode
+      ? 'try { return '+invoke+' } catch (error) { return {rejected: error.message} }'
+      : 'return '+invoke
     let sent=0, returned
     provider=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){
       const q=await req.json(), last=q.messages.at(-1)
@@ -113,8 +90,15 @@ secondary = frame : Controls.progress { left: 10px, top: 10px }
     if (Array.isArray(calls)) {
       const names=calls.map(c=>c.tool).sort()
       console.log('Nested calls:',names.join(', '))
-      assert.deepEqual(names,['elyx.design_tree','elyx.design_tree','intel.symbol_definition','okf.external_references'])
+      const expected=['elyx.design_tree','elyx.design_tree','okf.external_references']
+      if (!missingCode) expected.push('intel.symbol_definition')
+      assert.deepEqual(names,expected.sort())
       assert.ok(calls.every(c=>c.status==='completed'))
+    }
+    if (missingCode) {
+      assert.deepEqual(tree,{rejected:'invalid code address'})
+      console.log('PASS: missing design metadata stopped the join')
+      return
     }
     assert.equal(tree.document,'progress.md')
     assert.equal(tree.branches.length,2)

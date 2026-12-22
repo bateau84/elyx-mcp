@@ -10,6 +10,7 @@ Start with the [draft anchor](docs/anchors/design-traceability.md) or browse the
 [OKF index](docs/index.md). Follow the [developer journey](docs/design/scenarios/sc-002-follow-decision.md)
 to the [Code Mode contract](docs/architecture/spec/ars-003-composition.md)
 and [reported live result](docs/architecture/qualification/qr-001-live-composition.md).
+See [qualification cases](docs/architecture/qualification/qr-002-boundaries.md) for nested selections, token collisions and degraded responses.
 
 From the repository root, run `okf-mcp --validate --path docs --require-profile`
 to check document structure and typed relationships. External references use
@@ -66,6 +67,7 @@ run concurrently. JSON tools have a one-minute overall deadline.
 ```sh
 go test -race -count=1 -v ./...
 go vet ./...
+bun test scripts/compose.test.mjs
 ```
 
 CLI tests skip when `elyx` is missing from PATH. The revision test also needs Git.
@@ -86,10 +88,15 @@ go build -o "$work/elyx-mcp" .
 export PATH="$work:$work/node_modules/@elyx-design/cli-linux-x64/bin:$PATH"
 elyx -V
 go test -count=1 -v ./...
+bun test scripts/compose.test.mjs
+bun scripts/codemode.mjs --missing-code
 bun scripts/codemode.mjs
 EOF
 ```
 
+The Bun tests use controlled replies and need no running servers.
+The `--missing-code` run omits the implementation link and expects the join to
+stop before calling code-intel. The normal run verifies the complete trace.
 The script starts OpenCode with a temporary home and a scripted loopback provider.
 It expects two OKF references, two resolved occurrences (5 and 7 px), one shared
 accent token and one shared code definition. No model account is needed.

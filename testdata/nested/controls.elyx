@@ -1,0 +1,4 @@
+export colors = tokens { accent: #6042CD }
+export panel = frame { width: 100px, height: 40px, children: [track] }
+track = frame { width: 90px, height: 30px, children: [bar] }
+bar = frame { width: 80px, height: 7px, fill: colors.accent }

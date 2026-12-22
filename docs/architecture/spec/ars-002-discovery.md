@@ -4,6 +4,9 @@ title: "Search resolved uses and report coverage (ARS-002)"
 description: "Specify address matching, relationship extraction and partial results for workspace scans."
 tags: [elyx, references, coverage]
 external_refs:
+  - relation: verified_by
+    path: main_test.go
+    symbol: TestNestedBindings
   - relation: implemented_by
     path: scan.go
   - relation: verified_by
@@ -45,7 +48,7 @@ Return `results`, attempted file count `scanned`, failed paths `failed`, and `tr
 
 ## Conformance
 
-In the basic fixture, expect three incoming matches for `tokens.elyx#colors.accent`. The unrelated importer uses `colors.other`. Limit the component query to one row and check truncation. Add a malformed board and require partial coverage. Separately test a second file exporting the same token name before claiming collision coverage.
+In the basic fixture, expect three incoming matches for `tokens.elyx#colors.accent`. The unrelated importer uses `colors.other`. Limit the component query to one row and check truncation. Add a malformed board and require partial coverage. In the nested fixture, scope the scan to `screen.elyx`. Query `palette.elyx#colors.accent` and `controls.elyx#colors.accent` separately. Expect only the first and second instance respectively, even though both have the same descendant path.
 
 ## Specifies
 

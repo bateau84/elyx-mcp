@@ -8,23 +8,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func fixture(t *testing.T) project {
+func fixture(t *testing.T, name string) project {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("testdata/basic")); err != nil {
+	if err := os.CopyFS(dir, os.DirFS("testdata/"+name)); err != nil {
 		t.Fatal(err)
 	}
 	return project{dir, "", make(chan struct{}, 2)}
 }
 
 func TestInput(t *testing.T) {
-	p := fixture(t)
+	p := fixture(t, "basic")
 	if err := p.file("screen.elyx"); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func session(t *testing.T, p project) *mcp.ClientSession {
 }
 
 func TestCatalog(t *testing.T) {
-	cs := session(t, fixture(t))
+	cs := session(t, fixture(t, "basic"))
 	tools, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -89,35 +90,48 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
-func TestCLI(t *testing.T) {
+type probe struct {
+	t  *testing.T
+	cs *mcp.ClientSession
+}
+
+func cliProbe(t *testing.T, name string) (project, probe) {
+	t.Helper()
 	bin, err := exec.LookPath("elyx")
 	if err != nil {
 		t.Skip("requires Elyx CLI")
 	}
-	p := fixture(t)
+	p := fixture(t, name)
 	p.bin = bin
+	return p, probe{t, session(t, p)}
+}
+
+func (q probe) call(name string, args object) *mcp.CallToolResult {
+	q.t.Helper()
+	r, err := q.cs.CallTool(q.t.Context(), &mcp.CallToolParams{Name: "design_" + name, Arguments: args})
+	if err != nil {
+		q.t.Fatal(err)
+	}
+	if r.IsError {
+		q.t.Fatalf("%s: %v", name, r.Content[0])
+	}
+	return r
+}
+
+func (q probe) data(name string, args object) object {
+	q.t.Helper()
+	r := q.call(name, args)
+	var d object
+	if err := json.Unmarshal([]byte(r.Content[0].(*mcp.TextContent).Text), &d); err != nil {
+		q.t.Fatal(err)
+	}
+	return d
+}
+
+func TestCLI(t *testing.T) {
+	p, q := cliProbe(t, "basic")
 	ctx := t.Context()
-	cs := session(t, p)
-	call := func(name string, args object) *mcp.CallToolResult {
-		t.Helper()
-		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "design_" + name, Arguments: args})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if r.IsError {
-			t.Fatalf("%s: %v", name, r.Content[0])
-		}
-		return r
-	}
-	data := func(name string, args object) object {
-		t.Helper()
-		r := call(name, args)
-		var d object
-		if err := json.Unmarshal([]byte(r.Content[0].(*mcp.TextContent).Text), &d); err != nil {
-			t.Fatal(err)
-		}
-		return d
-	}
+	call, data := q.call, q.data
 	screen := "screen.elyx"
 	arg := object{"path": screen, "ref": "bar"}
 	node := data("tree", object{"path": screen, "ref": "bar", "fields": []string{"resolvedSize"}})["tree"].(object)
@@ -184,7 +198,7 @@ func TestRevision(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")
 	}
-	p := fixture(t)
+	p := fixture(t, "basic")
 	p.bin = bin
 	git := func(args ...string) {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -212,6 +226,68 @@ func TestRevision(t *testing.T) {
 		cfg, err := png.DecodeConfig(bytes.NewReader(r.Content[i+1].(*mcp.ImageContent).Data))
 		if err != nil || cfg.Height != want {
 			t.Fatal(i, cfg, err)
+		}
+	}
+}
+
+// Both instances expose the same nested path and token name. Only the
+// containing instance and token file distinguish their resolved bindings.
+func TestNestedBindings(t *testing.T) {
+	p, q := cliProbe(t, "nested")
+	const board = "screen.elyx"
+	const child = "/C.track/C.bar"
+	for _, tc := range []struct {
+		ref, file, value string
+		height           int
+	}{
+		{"first", "palette.elyx", "rgb(255 0 0 / 1)", 5},
+		{"second", "controls.elyx", "rgb(96 66 205 / 1)", 7},
+	} {
+		t.Run(tc.ref, func(t *testing.T) {
+			q := probe{t, q.cs}
+			address := tc.file + "#colors.accent"
+			result := q.data("references", object{"path": board, "address": address})
+			rows := result["results"].([]any)
+			if result["partial"] != false || len(rows) != 1 {
+				t.Fatal(result)
+			}
+			row := rows[0].(object)
+			target := row["target"].(object)
+			if row["source"] != board+"#"+tc.ref || row["relation"] != "uses_token" || row["destination"] != address ||
+				target["sourceRef"] != tc.ref || target["overridePath"] != child || target["filePath"] != filepath.Join(p.root, board) {
+				t.Fatal(row)
+			}
+
+			// Resume from the scan target, including the nested path.
+			args := object{"path": board, "ref": target["sourceRef"], "overridePath": target["overridePath"]}
+			hits := q.data("find", args)["results"].([]any)
+			if len(hits) != 1 || hits[0].(object)["absoluteBounds"].(object)["height"] != float64(tc.height) {
+				t.Fatal(hits)
+			}
+			img := q.call("render", args).Content[0].(*mcp.ImageContent)
+			cfg, err := png.DecodeConfig(bytes.NewReader(img.Data))
+			if err != nil || cfg.Height != tc.height {
+				t.Fatal(cfg, err)
+			}
+			args["fields"] = []string{"resolvedSize", "style"}
+			node := q.data("tree", args)["tree"].(object)
+			if !reflect.DeepEqual(node["target"], target) || node["resolvedSize"].(object)["height"] != float64(tc.height) {
+				t.Fatal(node)
+			}
+			fill := node["style"].(object)["fills"].([]any)[0].(object)["color"].(object)
+			if fill["token"] != filepath.Join(p.root, address) || fill["value"] != tc.value {
+				t.Fatal(fill)
+			}
+			tokens := q.data("tokens", object{"path": tc.file, "name": "colors.accent"})["tokens"].([]any)
+			if len(tokens) != 1 || tokens[0].(object)["value"] != tc.value {
+				t.Fatal(tokens)
+			}
+		})
+	}
+	for _, tool := range []string{"design_tree", "design_render"} {
+		r, err := q.cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: object{"path": board, "ref": "first", "overridePath": "/C.track/C.missing"}})
+		if err != nil || !r.IsError {
+			t.Fatalf("%s should return a tool error for missing descendant: %v %v", tool, r, err)
 		}
 	}
 }

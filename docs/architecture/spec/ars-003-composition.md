@@ -6,7 +6,11 @@ tags: [elyx, code-mode, trace]
 external_refs:
   - relation: verified_by
     path: scripts/codemode.mjs
+  - relation: implemented_by
+    path: scripts/compose.mjs
     symbol: compose
+  - relation: verified_by
+    path: scripts/compose.test.mjs
 ---
 
 # Compose documentation, design and code in Code Mode (ARS-003)
@@ -15,9 +19,9 @@ This is a consumer contract for the progress experiment. The caller launches the
 
 ## Join contract
 
-1. Ask `okf.external_references` for `progress.md` with the expected root. Follow each `illustrated_by` path and symbol independently.
+1. Ask `okf.external_references` for `progress.md` with the expected root. Require exactly one illustration of each expected use from that document. This pair is specific to the progress probe.
 2. Call `elyx.design_tree` for each use with `instanceOf`, `meta`, `resolvedSize` and `style`. Normalize the returned project prefix and confirm the requested path and source reference. Preserve override, context, component, height, token, resolved value and code address.
-3. Share one pending `intel.symbol_definition` request per code address within this run. Require a fresh index, no incomplete flag and exactly one matching file and symbol. Preserve the zero-based row.
+3. Validate both design results before contacting code-intel. Reject unexpected descendants, missing token bindings and malformed code addresses. Share one pending `intel.symbol_definition` request per code address within this run. Require a fresh index, no incomplete flag and exactly one matching file and symbol. Require a nonnegative integer row and preserve zero.
 4. Return a document with one branch per use. Reject an unexpected occurrence, absent code link, stale or incomplete result, missing definition or ambiguous match. The probe stops on error.
 
 ## Conformance and limits

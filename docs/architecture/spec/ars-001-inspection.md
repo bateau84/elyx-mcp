@@ -4,6 +4,9 @@ title: "Inspect an occurrence through MCP stdio (ARS-001)"
 description: "Specify inputs, result semantics, errors and execution limits for local design inspection."
 tags: [elyx, protocol, inspection]
 external_refs:
+  - relation: verified_by
+    path: main_test.go
+    symbol: TestNestedBindings
   - relation: implemented_by
     path: tools.go
   - relation: verified_by
@@ -44,7 +47,7 @@ Elyx 1.0.2 is the tested baseline. Recheck selection identity, CLI output shapes
 
 ## Conformance
 
-Exercise the catalog, invalid paths, a projected bar and a changed Git fixture. Expect six read-only tools, retained target identity and images of 5 then 6 px. Spatial and nested selection still need dedicated coverage.
+Exercise the catalog, invalid paths, a projected bar and a changed Git fixture. Expect six read-only tools, retained target identity and images of 5 then 6 px. Resume a nested selection from the reference scan. Check the parent and override path together, compare heights across bounds, tree and PNG, and require an error for a missing descendant. Spatial hits still need dedicated coverage.
 
 ## Specifies
 
