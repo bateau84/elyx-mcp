@@ -1,0 +1,118 @@
+name: elyx-mcp
+version: "1.0"
+concept_types:
+  - name: Anchor
+  - name: Behavioral Requirement
+  - name: Obligation Contract
+  - name: Quality Scenario
+  - name: User Story
+  - name: Scenario
+  - name: Architectural Design
+  - name: Architectural Specification
+  - name: Qualification Report
+relationships:
+  - name: derived-from
+    heading_aliases: [Derived from]
+    inverse: grounds
+    allowed_source_types: [Behavioral Requirement]
+    allowed_target_types: [Anchor]
+  - name: refines
+    heading_aliases: [Refines]
+    inverse: refined-by
+    allowed_source_types: [Obligation Contract]
+    allowed_target_types: [Behavioral Requirement, Obligation Contract]
+  - name: measures
+    heading_aliases: [Measures]
+    inverse: measured-by
+    allowed_source_types: [Quality Scenario]
+    allowed_target_types: [Obligation Contract]
+  - name: motivated-by
+    heading_aliases: [Motivated by]
+    inverse: motivates
+    allowed_source_types: [User Story]
+    allowed_target_types: [Behavioral Requirement]
+  - name: illustrates
+    heading_aliases: [Illustrates]
+    inverse: illustrated-by
+    allowed_source_types: [Scenario]
+    allowed_target_types: [User Story]
+  - name: addresses
+    heading_aliases: [Addresses]
+    inverse: addressed-by
+    allowed_source_types: [Architectural Design]
+    allowed_target_types: [Obligation Contract, Quality Scenario, Scenario]
+  - name: specifies
+    heading_aliases: [Specifies]
+    inverse: specified-by
+    allowed_source_types: [Architectural Specification]
+    allowed_target_types: [Architectural Design, Obligation Contract, Quality Scenario, Scenario]
+  - name: checks
+    heading_aliases: [Checks]
+    inverse: checked-by
+    allowed_source_types: [Qualification Report]
+    allowed_target_types: [Architectural Specification]
+invariants:
+  - id: br-has-source
+    description: Require a traceable source for each Behavioral Requirement.
+    source_type: Behavioral Requirement
+    relationship: derived-from
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: oc-has-source
+    description: Require a traceable source for each Obligation Contract.
+    source_type: Obligation Contract
+    relationship: refines
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: qs-has-source
+    description: Require a traceable source for each Quality Scenario.
+    source_type: Quality Scenario
+    relationship: measures
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: us-has-source
+    description: Require a traceable source for each User Story.
+    source_type: User Story
+    relationship: motivated-by
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: sc-has-source
+    description: Require a traceable source for each Scenario.
+    source_type: Scenario
+    relationship: illustrates
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: ard-has-source
+    description: Require a traceable source for each Architectural Design.
+    source_type: Architectural Design
+    relationship: addresses
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: ars-has-source
+    description: Require a traceable source for each Architectural Specification.
+    source_type: Architectural Specification
+    relationship: specifies
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error
+  - id: qr-has-source
+    description: Require a traceable source for each Qualification Report.
+    source_type: Qualification Report
+    relationship: checks
+    direction: outgoing
+    min: 1
+    max: -1
+    severity: error

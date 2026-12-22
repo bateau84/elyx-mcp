@@ -4,6 +4,17 @@ A read-only Go MCP server for inspecting a local Elyx project over stdio.
 Use it from Code Mode to follow an OKF reference to a specific design occurrence,
 inspect its resolved tokens and overrides, then look up its code symbol in code-intel.
 
+## Product and architecture
+
+Start with the [draft anchor](docs/anchors/design-traceability.md) or browse the
+[OKF index](docs/index.md). Follow the [developer journey](docs/design/scenarios/sc-002-follow-decision.md)
+to the [Code Mode contract](docs/architecture/spec/ars-003-composition.md)
+and [reported live result](docs/architecture/qualification/qr-001-live-composition.md).
+
+From the repository root, run `okf-mcp --validate --path docs --require-profile`
+to check document structure and typed relationships. External references use
+repository-relative paths. Check them against the same checkout as the design.
+
 ## Run
 
 Build with Go 1.26 and install the Elyx CLI separately (tested with 1.0.2).
