@@ -1,0 +1,4 @@
+import "palette.elyx" as P
+import "controls.elyx" as C
+first = frame : C.panel { left: 0px, top: 0px, C.track { C.bar { height: 5px, fill: P.colors.accent } } }
+second = frame : C.panel { left: 0px, top: 50px }
