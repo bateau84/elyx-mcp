@@ -48,3 +48,4 @@ Start with the anchor for product intent. Read the requirements and obligations 
 
 - [Two live design lookups shared one definition (QR-001)](architecture/qualification/qr-001-live-composition.md)
 - [Nested selections, token identity and incomplete joins (QR-002)](architecture/qualification/qr-002-boundaries.md)
+- [Discovery after the first review (QR-003)](architecture/qualification/qr-003-discovery.md)

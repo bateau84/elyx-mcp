@@ -16,6 +16,7 @@ The reviewer supplies the intended board or project, context and subject. The se
 ## Failure and invariant
 
 - A failed query leaves the question open.
+- An unresolved import or missing declaration that could hide a match makes the answer incomplete even when the board opens.
 - A partial result can establish a positive match. It cannot establish absence.
 - A successful empty result excludes matches only within the searched scope and supported relationships.
 - A missing comparison image leaves the comparison unresolved. A diagnostic finding can be valid evidence even when the design is invalid.

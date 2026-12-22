@@ -15,7 +15,7 @@ Given the board, selected source, nested override if present and context, the ag
 
 ## Failure and invariant
 
-A board coordinate is a starting point. A component name may identify many uses. If the choice is ambiguous or has disappeared, present the candidates or ask for a fresh selection. Never silently replace the selected use with its shared definition.
+A board coordinate is a starting point. A component name may identify many uses. If the choice is ambiguous or has disappeared, present the candidates or ask for a fresh selection. Never silently replace the selected use with its shared definition. A parent-to-child handoff must identify both ends independently, even when the child inherits the parent’s source reference.
 
 ## Verify
 

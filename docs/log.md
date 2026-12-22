@@ -8,3 +8,4 @@ type: Log
 
 - Added the [draft anchor](/docs/anchors/design-traceability.md), acceptance criteria, user journeys and inspection contracts. Recorded the [live composition result](/docs/architecture/qualification/qr-001-live-composition.md).
 - Qualified [nested selections, token identity and incomplete joins](/docs/architecture/qualification/qr-002-boundaries.md). The progress probe now validates both design results before looking up code.
+- Corrected [discovery coverage, nested traversal and addressing](/docs/architecture/qualification/qr-003-discovery.md). Added a selectable containment destination and a verified board-point example.

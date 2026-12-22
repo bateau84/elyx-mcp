@@ -47,7 +47,7 @@ Elyx 1.0.2 is the tested baseline. Recheck selection identity, CLI output shapes
 
 ## Conformance
 
-Exercise the catalog, invalid paths, a projected bar and a changed Git fixture. Expect six read-only tools, retained target identity and images of 5 then 6 px. Resume a nested selection from the reference scan. Check the parent and override path together, compare heights across bounds, tree and PNG, and require an error for a missing descendant. Spatial hits still need dedicated coverage.
+Exercise the catalog, invalid paths, a projected bar and a changed Git fixture. Expect six read-only tools, retained target identity and images of 5 then 6 px. Resume a nested selection from the reference scan. Check the parent and override path together, compare heights across bounds, tree and PNG, and require an error for a missing descendant. In the basic fixture, the board point `0,-8` must resolve to the same target as `screen.elyx#bar`.
 
 ## Specifies
 

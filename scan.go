@@ -92,6 +92,7 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 }
 
 type referenceInput struct {
+	Override *string `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
 	scope
 	Address   string `json:"address" jsonschema:"Exact project-relative path#declaration or code metadata address"`
 	Direction string `json:"direction,omitempty" jsonschema:"incoming (default) or outgoing"`
@@ -109,11 +110,11 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	}
 	return p.scan(ctx, in.scope, func(n object, emit func(object)) {
 		src := p.address(n)
-		if in.Direction == "outgoing" && src != in.Address {
+		if in.Direction == "outgoing" && (src != in.Address || !in.matchesOverride(n)) {
 			return
 		}
 		edge := func(kind, dst string) {
-			if dst != "" && (in.Direction == "outgoing" || dst == in.Address) {
+			if dst != "" && (in.Direction == "outgoing" || (in.Override == nil && dst == in.Address)) {
 				emit(object{"relation": kind, "destination": dst})
 			}
 		}
@@ -134,7 +135,10 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		children, _ := n["children"].([]any)
 		for _, v := range children {
 			child, _ := v.(object)
-			edge("contains", p.address(child))
+			dst := p.address(child)
+			if dst != "" && (in.Direction == "outgoing" || (dst == in.Address && in.matchesOverride(child))) {
+				emit(object{"relation": "contains", "destination": dst, "destinationTarget": child["target"]})
+			}
 		}
 		tokens := map[string]bool{}
 		for k, v := range n {
@@ -148,12 +152,16 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		}
 		slices.Sort(names)
 		for _, name := range names {
-			file, sym, ok := strings.Cut(name, "#")
-			if ok {
-				edge("uses_token", p.relative(file)+"#"+sym)
+			if i := strings.LastIndexByte(name, '#'); i > 0 && i < len(name)-1 {
+				edge("uses_token", p.relative(name[:i])+name[i:])
 			}
 		}
 	})
+}
+
+func (in referenceInput) matchesOverride(n object) bool {
+	target, _ := n["target"].(object)
+	return in.Override == nil || target["overridePath"] == *in.Override
 }
 
 func bindings(v any, set map[string]bool) {
@@ -194,6 +202,40 @@ func (s scope) bound() (int, error) {
 	return s.Limit, nil
 }
 
+const maxFiles = 200
+
+// Pass the same inventory to diagnostics and tree expansion. Project
+// inclusion rules can otherwise hide an imported file from diagnostics.
+func (p project) inventory(ctx context.Context) ([]string, bool, error) {
+	var files []string
+	truncated := false
+	err := filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if d.IsDir() && path != p.root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "elyx_deps") {
+			return fs.SkipDir
+		}
+		if d.Type().IsRegular() && filepath.Ext(path) == ".elyx" {
+			rel, err := filepath.Rel(p.root, path)
+			if err != nil {
+				return err
+			}
+			if len(files) == maxFiles {
+				truncated = true
+				return fs.SkipAll
+			}
+			files = append(files, rel)
+		}
+		return nil
+	})
+
+	return files, truncated, err
+}
+
 // Rebuild only for this query. Keep incomplete answers distinguishable from empty ones.
 func (p project) scan(ctx context.Context, s scope, match func(object, func(object))) (object, error) {
 	limit, e := s.bound()
@@ -207,10 +249,6 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	inspect := func(path string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
-		}
-		if scanned >= 200 {
-			truncated = true
-			return fs.SkipAll
 		}
 		scanned++
 		d, err := p.tree(ctx, treeInput{selection: selection{Path: path, Context: s.Context}, Depth: "full"})
@@ -237,36 +275,41 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 				rows = append(rows, row)
 			})
 		})
-		if truncated {
-			return fs.SkipAll
-		}
 		return nil
 	}
+	files, capped, err := p.inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	boards := files
 	if s.Path != "" {
-		e = inspect(s.Path)
-	} else {
-		e = filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if d.IsDir() && path != p.root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "elyx_deps") {
-				return fs.SkipDir
-			}
-			if d.Type().IsRegular() && filepath.Ext(path) == ".elyx" {
-				rel, err := filepath.Rel(p.root, path)
-				if err != nil {
-					return err
-				}
-				return inspect(rel)
-			}
-			return nil
-		})
+		boards = []string{s.Path}
 	}
-	if e != nil && e != fs.SkipAll {
-		return nil, e
+	for _, file := range boards {
+		if err := inspect(file); err != nil {
+			return nil, err
+		}
+		if truncated {
+			break
+		}
 	}
-	return object{"results": rows, "scanned": scanned, "failed": failures, "truncated": truncated, "partial": truncated || len(failures) > 0}, nil
+	if s.Path != "" && !slices.Contains(files, s.Path) {
+		if len(files) == maxFiles {
+			files = files[:maxFiles-1]
+			capped = true
+		}
+		files = append(files, s.Path)
+	}
+	issues := p.resolutionIssues(ctx, s.Path, files)
+	if capped {
+		issues = append(issues, resolutionIssue{Code: "inventory-limit"})
+	}
+	truncated = truncated || (capped && s.Path == "")
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return object{
+		"results": rows, "scanned": scanned, "failed": failures, "truncated": truncated,
+		"resolutionIssues": issues, "partial": truncated || len(failures) > 0 || len(issues) > 0,
+	}, nil
 }

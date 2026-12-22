@@ -37,7 +37,7 @@ Try these arguments with `-root testdata/basic`.
 
 | Tool | Example | Result |
 | --- | --- | --- |
-| `design_find` | `{"path":"screen.elyx","at":"12,12"}` | Board hit. Alternatively use `in` for a rectangle, `ref` for bounds or `query` for name and metadata search. |
+| `design_find` | `{"path":"screen.elyx","at":"0,-8"}` | Board hit. Alternatively use `in` for a rectangle, `ref` for bounds or `query` for name and metadata search. |
 | `design_tree` | `{"path":"screen.elyx","ref":"bar","fields":["instanceOf","meta","resolvedSize","style"]}` | Resolved layer with occurrence identity and selected properties |
 | `design_tokens` | `{"path":"tokens.elyx","name":"colors.accent"}` | Matching public token. Omit the name for all exports. |
 | `design_references` | `{"address":"tokens.elyx#colors.accent"}` | Incoming matches. Use `direction:"outgoing"` to follow an occurrence. |
@@ -50,6 +50,12 @@ Go adds field selection, metadata search and reference traversal. Retain
 A `path#symbol` address can group multiple overrides. Pass `overridePath` with
 `ref` to select a specific one. Use the same `context` map for related calls.
 
+For a `contains` edge, `target` identifies the parent and `destinationTarget`
+identifies the child. Their compact addresses can be identical. To follow a
+child, pass its address and `overridePath` to an outgoing reference query.
+Use an empty string for the root or omit the field to group all overrides.
+Incoming queries with an explicit override path select containment only.
+
 Reference scans follow containment, component instances, resolved token bindings
 and explicit `meta.code` and `meta.document` links. Verify links in the owning
 system before relying on them. The server cannot infer runtime DOM targets,
@@ -58,7 +64,11 @@ navigation behavior or impact across every context. PNG equality only compares b
 Search and references resolve files afresh. Scope with `path` for larger projects.
 Workspace scans skip hidden directories, node_modules, elyx_deps and symlinks.
 They inspect up to 200 files and return up to 50 matches by default (maximum 500).
-Check `partial`, `failed` and `truncated` before concluding that a reference is absent.
+Check `partial` before concluding that a reference is absent. Inspect `failed`,
+`truncated` and `resolutionIssues` for the reason. Even a scoped search checks
+editor diagnostics across a bounded inventory because a dependency can fail
+outside the selected file. See the [coverage contract](docs/architecture/spec/ars-002-discovery.md)
+and [regression cases](docs/architecture/qualification/qr-003-discovery.md).
 Each CLI invocation has a 15-second deadline and 8 MiB stdout limit. Up to two
 run concurrently. JSON tools have a one-minute overall deadline.
 

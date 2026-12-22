@@ -31,6 +31,12 @@ For a known use, request only the selected tree fields. Keep the occurrence targ
 
 For reverse discovery, expand boards on demand and compare qualified addresses. A fresh scan avoids persistent index invalidation at the cost of repeated work. Project-wide reads can span concurrent edits. Scope the query or repeat it on a stable checkout when consistency matters.
 
+Tree expansion can succeed with missing bindings. Batch editor diagnostics over
+the bounded inventory rather than inferring completeness from process exit.
+When a scoped query needs to rule out unrelated findings, check the project
+scope and ask Elyx for transitive importers in one batch. This adds one CLI
+call on a clean scan and at most two further checks for a scoped scan.
+
 ## Failure and trust boundaries
 
 The adapter rejects unsafe direct file paths and limits resource use. Elyx resolves imports and Git revisions with the process’s permissions. Use trusted projects. There is no sandbox, atomic multi-tool snapshot or exhaustive navigation graph. Preserve partial coverage at the point where a reviewer makes a claim.
