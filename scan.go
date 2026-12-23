@@ -92,7 +92,7 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 }
 
 type referenceInput struct {
-	DocumentKeys []string `json:"documentKeys,omitempty" jsonschema:"Additional top-level meta string keys for document addresses, e.g. spec and scenario. Always includes document."`
+	DocumentKeys []string `json:"documentKeys,omitempty" jsonschema:"Additional top-level meta string keys for document addresses, e.g. spec and scenario. Includes document by default. Incoming queries with overridePath set (even empty) cover containment only and use no document keys."`
 	Override     *string  `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
 	scope
 	Address   string `json:"address" jsonschema:"Exact design address, direct React export or metadata destination. CSS addresses match literal links only."`
