@@ -64,13 +64,28 @@ navigation behavior or impact across every context. PNG equality only compares b
 Search and references resolve files afresh. Scope with `path` for larger projects.
 Workspace scans skip hidden directories, node_modules, elyx_deps and symlinks.
 They inspect up to 200 files and return up to 50 matches by default (maximum 500).
-Check `partial` before concluding that a reference is absent. Inspect `failed`,
+Check relationship support and `partial` before concluding that a reference is absent. Inspect `failed`,
 `truncated` and `resolutionIssues` for the reason. Even a scoped search checks
 editor diagnostics across a bounded inventory because a dependency can fail
 outside the selected file. See the [coverage contract](docs/architecture/spec/ars-002-discovery.md)
 and [regression cases](docs/architecture/qualification/qr-003-discovery.md).
 Each CLI invocation has a 15-second deadline and 8 MiB stdout limit. Up to two
 run concurrently. JSON tools have a one-minute overall deadline.
+
+## Interpret a reference result
+
+Read `coverage` on each successful `design_references` response. Check that
+`relations` includes the intended edge and `documentKeys` includes any required
+metadata key. Only then can an empty result with `partial: false` exclude a
+match within the selected boards and context. Preserve positive matches on
+partial scans. A tool error leaves the question open.
+
+For example, `web/src/index.css#--orange` can match an explicit document link.
+Neither that link nor an empty response tells you which elements use the CSS
+variable. `coverage.cssVariableDependencies` and
+`coverage.transitiveReactDependencies` both report `unsupported`. Inspect the
+stylesheet, active theme and implementation for those dependencies. See the
+[coverage experiment](docs/architecture/qualification/qr-005-reference-coverage.md).
 
 ## Inspect React without losing evidence
 

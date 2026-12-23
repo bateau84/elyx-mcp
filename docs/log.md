@@ -6,6 +6,8 @@ type: Log
 
 ## 2026-12-23
 
+- Qualified [reference coverage](architecture/qualification/qr-005-reference-coverage.md) for unsupported dependencies and literal metadata addresses.
+
 - Added [React evidence and preview qualification](architecture/qualification/qr-004-react.md).
 
 ## 2026-12-22

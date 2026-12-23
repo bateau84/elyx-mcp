@@ -72,7 +72,7 @@ func (p project) server() *mcp.Server {
 	register(s, "design_find", "Find by ref, board point (at), rectangle (in), or search resolved names and metadata by query.", p.find)
 	register(s, "design_tokens", "Export public Elyx tokens only, excluding CSS variables. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
 	register(s, "design_diagnostics", "Check Elyx diagnostics only. Render to inspect renderer warnings. Importers are candidate files only.", p.diagnostics)
-	register(s, "design_references", "Trace exact addresses including rendered_by (React), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Excludes transitive React and CSS dependencies.", p.references)
+	register(s, "design_references", "Trace exact addresses including rendered_by (direct React export), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Check coverage before partial. CSS variable use and transitive React dependencies are unsupported even when partial is false. A CSS address can still match an explicit link.", p.references)
 	mcp.AddTool(s, tool("design_render", "Render a PNG and inspect stderr, truncation and dimensions. Base is a preview only: React/CSS may use working files. Verify revisions with separate trusted checkouts."), p.render)
 	return s
 }

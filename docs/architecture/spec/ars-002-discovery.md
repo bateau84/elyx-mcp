@@ -57,6 +57,23 @@ Search and reference responses retain tree stderr for up to eight boards in `tre
 
 The adapter does not resolve metadata links against peer systems. Importers can include boards that never use the selected token.
 
+## Relationship coverage
+
+Every successful `design_references` result includes a `coverage` object. For a default incoming query it reads as follows.
+
+```json
+{
+  "relations": ["contains", "instance_of", "uses_token", "rendered_by", "implemented_by", "references_document"],
+  "documentKeys": ["document"],
+  "cssVariableDependencies": "unsupported",
+  "transitiveReactDependencies": "unsupported"
+}
+```
+
+`relations` names the eligible edge types regardless of match count. `documentKeys` lists the effective deduplicated keys, including the default. Incoming queries with an explicit `overridePath` return only `contains` and an empty key list. Outgoing override filters still allow all six relations.
+
+The two unsupported capabilities remain unsupported on both complete and partial scans. The caller selects the relevant capability based on the question. File extensions cannot identify the intended relationship. A literal `meta.spec` pointing to `web/src/index.css#--orange` remains discoverable with `documentKeys: ["spec"]`. It says nothing about CSS consumers.
+
 ## Limits and failures
 
 Scan regular `.elyx` files, skipping symlinks, hidden directories, `node_modules` and `elyx_deps`. Inspect at most 200 files. Omitted or zero `limit` selects 50 rows. Explicit nonzero values must be 1–500.
