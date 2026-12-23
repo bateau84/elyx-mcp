@@ -49,7 +49,7 @@ func (p project) args(cmd string, s selection) ([]string, error) {
 
 type treeInput struct {
 	selection
-	Depth  string   `json:"depth,omitempty" jsonschema:"shallow (default) or full or a nonnegative instance budget"`
+	Depth  any      `json:"depth,omitempty" jsonschema:"shallow (default), full, or a nonnegative integer budget (number or decimal string)"`
 	Fields []string `json:"fields,omitempty" jsonschema:"Node keys to retain alongside target and children"`
 }
 
@@ -58,8 +58,14 @@ func (p project) tree(ctx context.Context, in treeInput) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	if in.Depth != "" {
-		a = append(a, "--depth="+in.Depth)
+	if in.Depth != nil && in.Depth != "" {
+		depth := fmt.Sprint(in.Depth)
+		if depth != "shallow" && depth != "full" {
+			if _, err := strconv.ParseUint(depth, 10, 32); err != nil {
+				return nil, errors.New("depth requires shallow, full, or a nonnegative integer")
+			}
+		}
+		a = append(a, "--depth="+depth)
 	}
 	d, e := p.json(ctx, a...)
 	if e != nil {
@@ -148,6 +154,7 @@ func (p project) diagnostics(ctx context.Context, in diagnosticInput) (object, e
 
 type renderInput struct {
 	selection
+	Scale   *int   `json:"scale,omitempty" jsonschema:"Requested pixels per document unit (integer 1 to 4, default 1). maxSize can reduce this."`
 	MaxSize int    `json:"maxSize,omitempty" jsonschema:"PNG long side limit in pixels. Default 1024, maximum 2048."`
 	Base    string `json:"base,omitempty" jsonschema:"Elyx Git preview only. External dependencies are not revision isolated."`
 }
@@ -165,7 +172,14 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 	if in.MaxSize < 1 || in.MaxSize > 2048 {
 		return nil, nil, errors.New("maxSize must be 1..2048")
 	}
-	a = append(a, "--max-size="+strconv.Itoa(in.MaxSize), "--no-annotations", "-o", "-")
+	scale := 1
+	if in.Scale != nil {
+		scale = *in.Scale
+	}
+	if scale < 1 || scale > 4 {
+		return nil, nil, errors.New("scale must be 1..4")
+	}
+	a = append(a, "--scale="+strconv.Itoa(scale), "--max-size="+strconv.Itoa(in.MaxSize), "--no-annotations", "-o", "-")
 	image := func(args []string) (*mcp.ImageContent, object, error) {
 		var warnings warningLog
 		b, err := p.capture(ctx, &warnings, args...)
@@ -176,27 +190,38 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 		if err != nil {
 			return nil, nil, err
 		}
-		info := object{"width": cfg.Width, "height": cfg.Height, "cliStderr": warnings.buf.String(), "stderrTruncated": warnings.truncated}
+		info := object{"warningScope": "file", "width": cfg.Width, "height": cfg.Height, "cliStderr": warnings.buf.String(), "stderrTruncated": warnings.truncated}
 		return &mcp.ImageContent{MIMEType: "image/png", Data: b}, info, nil
 	}
 	now, working, err := image(a)
 	if err != nil {
 		return nil, nil, err
 	}
-	report := object{"maxSize": in.MaxSize, "working": working}
+	requested := in.Context
+	if requested == nil {
+		requested = map[string]string{}
+	}
+	report := object{"maxSize": in.MaxSize, "requestedScale": scale, "requestedContext": requested, "working": working}
 	if in.Ref != "" {
 		// Layout size can differ from the painted bounds. Never borrow it for a Git preview.
 		d, err := p.tree(ctx, treeInput{selection: in.selection, Fields: []string{"resolvedSize"}})
 		if err != nil {
 			working["layoutError"] = err.Error()
 		} else {
+			if effective, ok := d["contexts"].(object); ok {
+				working["effectiveContext"] = effective
+			}
 			node, _ := d["tree"].(object)
 			size, _ := node["resolvedSize"].(object)
 			w, _ := size["width"].(float64)
 			h, _ := size["height"].(float64)
 			if w > 0 && h > 0 {
 				working["resolvedSize"] = size
-				working["pixelsPerLayoutUnit"] = object{"x": float64(working["width"].(int)) / w, "y": float64(working["height"].(int)) / h}
+				// Retain the legacy field for older callers. Paint may extend beyond layout.
+				ratios := object{"x": float64(working["width"].(int)) / w, "y": float64(working["height"].(int)) / h}
+				working["outputToLayoutRatio"] = ratios
+				working["pixelsPerLayoutUnit"] = ratios
+				working["scaleVerified"] = false
 			}
 		}
 	}
@@ -210,6 +235,7 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 		report["basePreview"] = preview
 		report["comparisonScope"] = "Unverified Git preview then working image. React/CSS may use working files in both. Render separate trusted checkouts for revision evidence."
 		report["dependenciesVerified"] = false
+		report["revisionEquivalence"] = "unverified"
 		report["identicalPreviewBytes"] = bytes.Equal(before.Data, now.Data)
 		result.Content = append(result.Content, before)
 	}

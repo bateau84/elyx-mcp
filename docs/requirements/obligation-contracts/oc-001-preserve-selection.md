@@ -17,6 +17,8 @@ Given the board, selected source, nested override if present and context, the ag
 
 A board coordinate is a starting point. A component name may identify many uses. If the choice is ambiguous or has disappeared, present the candidates or ask for a fresh selection. Never silently replace the selected use with its shared definition. A parent-to-child handoff must identify both ends independently, even when the child inherits the parent’s source reference.
 
+Preserve the requested context separately from the effective context returned by the working tree. A declaration can pin an axis. Missing tree evidence leaves the effective context unknown. Never copy working context into a historical preview.
+
 ## Verify
 
 Pass two uses of the same component through the handoff in both orders. Verify the rendered heights against each selection. For a nested use, vary just the override and check that a resumed inspection still addresses the selected child.
