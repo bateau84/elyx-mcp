@@ -37,6 +37,10 @@ When a scoped query needs to rule out unrelated findings, check the project
 scope and ask Elyx for transitive importers in one batch. This adds one CLI
 call on a clean scan and at most two further checks for a scoped scan.
 
+## React evidence
+
+Read the CLI's native code export separately from authored metadata. Allow explicit top-level document keys so projects need no server-specific naming scheme. Leave CSS and transitive code ownership to the caller. Preserve bounded stderr even on successful renders. Read the selected working layout separately for pixel ratios. Avoid changing the checkout or installing dependencies to inspect Git history. The caller supplies independent trusted environments for a revision comparison.
+
 ## Failure and trust boundaries
 
 The adapter rejects unsafe direct file paths and limits resource use. Elyx resolves imports and Git revisions with the process’s permissions. Use trusted projects. There is no sandbox, atomic multi-tool snapshot or exhaustive navigation graph. Preserve partial coverage at the point where a reviewer makes a claim.

@@ -21,6 +21,9 @@ The reviewer supplies the intended board or project, context and subject. The se
 - A successful empty result excludes matches only within the searched scope and supported relationships.
 - A missing comparison image leaves the comparison unresolved. A diagnostic finding can be valid evidence even when the design is invalid.
 
+- Disclose clipped stderr and the size of each returned PNG. A successful image may still omit unsupported styling.
+- A Git preview cannot certify that external code and CSS came from the requested revision. Equality of preview bytes alone leaves application impact unresolved.
+
 ## Verify
 
 Contrast a valid empty query with a capped query, a malformed neighbouring file and a missing revision. The reviewer must be able to distinguish all four outcomes and choose whether to narrow, repair or retry.

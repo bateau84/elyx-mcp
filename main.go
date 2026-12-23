@@ -68,12 +68,12 @@ func tool(name, desc string) *mcp.Tool {
 
 func (p project) server() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "elyx-mcp", Version: "0.1.0"}, nil)
-	register(s, "design_tree", "Resolve a design file or occurrence. Use fields for a compact node projection.", p.tree)
+	register(s, "design_tree", "Resolve a design file or occurrence. For React request code (file, export, props), meta and resolvedSize. Children are design layers, not DOM nodes.", p.tree)
 	register(s, "design_find", "Find by ref, board point (at), rectangle (in), or search resolved names and metadata by query.", p.find)
-	register(s, "design_tokens", "Export public tokens from a file. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
-	register(s, "design_diagnostics", "Validate a file or the workspace. Importers are candidate files only.", p.diagnostics)
-	register(s, "design_references", "Find incoming or outgoing matches for a path#symbol, token or code address. Scans resolved occurrences in the requested context.", p.references)
-	mcp.AddTool(s, tool("design_render", "Return a PNG of a file or occurrence. Optional base compares it with a Git revision."), p.render)
+	register(s, "design_tokens", "Export public Elyx tokens only, excluding CSS variables. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
+	register(s, "design_diagnostics", "Check Elyx diagnostics only. Render to inspect renderer warnings. Importers are candidate files only.", p.diagnostics)
+	register(s, "design_references", "Trace exact addresses including rendered_by (React), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Excludes transitive React and CSS dependencies.", p.references)
+	mcp.AddTool(s, tool("design_render", "Render a PNG and inspect stderr, truncation and dimensions. Base is a preview only: React/CSS may use working files. Verify revisions with separate trusted checkouts."), p.render)
 	return s
 }
 
@@ -113,6 +113,23 @@ func (b *limited) Write(v []byte) (int, error) {
 }
 
 func (p project) run(ctx context.Context, args ...string) ([]byte, error) {
+	return p.capture(ctx, &warningLog{}, args...)
+}
+
+// Drain excess stderr so a chatty renderer cannot fail a successful PNG write.
+type warningLog struct {
+	buf       bytes.Buffer
+	truncated bool
+}
+
+func (w *warningLog) Write(b []byte) (int, error) {
+	n := min(len(b), 8192-w.buf.Len())
+	_, _ = w.buf.Write(b[:n])
+	w.truncated = w.truncated || n < len(b)
+	return len(b), nil
+}
+
+func (p project) capture(ctx context.Context, stderr *warningLog, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	select {
@@ -124,7 +141,7 @@ func (p project) run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, p.bin, args...)
 	cmd.Dir = p.root
 	cmd.WaitDelay = time.Second
-	out, stderr := &limited{max: 8 << 20}, &limited{max: 8192}
+	out := &limited{max: 8 << 20}
 	cmd.Stdout, cmd.Stderr = out, stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
@@ -141,13 +158,18 @@ func (p project) run(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (p project) json(ctx context.Context, args ...string) (object, error) {
-	b, e := p.run(ctx, args...)
+	var log warningLog
+	b, e := p.capture(ctx, &log, args...)
 	if e != nil {
 		return nil, e
 	}
 	var data object
 	if err := json.Unmarshal(b, &data); err != nil || data == nil {
 		return nil, fmt.Errorf("invalid JSON object from elyx %s", args[0])
+	}
+	if log.buf.Len() > 0 {
+		data["cliStderr"] = log.buf.String()
+		data["stderrTruncated"] = log.truncated
 	}
 	return data, nil
 }

@@ -4,6 +4,10 @@ type: Log
 
 # Update Log
 
+## 2026-12-23
+
+- Added [React evidence and preview qualification](architecture/qualification/qr-004-react.md).
+
 ## 2026-12-22
 
 - Added the [draft anchor](/docs/anchors/design-traceability.md), acceptance criteria, user journeys and inspection contracts. Recorded the [live composition result](/docs/architecture/qualification/qr-001-live-composition.md).

@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image/png"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -146,11 +148,13 @@ func (p project) diagnostics(ctx context.Context, in diagnosticInput) (object, e
 
 type renderInput struct {
 	selection
-	MaxSize int    `json:"maxSize,omitempty"`
-	Base    string `json:"base,omitempty" jsonschema:"Optional Git revision to compare rendered PNGs against the working tree"`
+	MaxSize int    `json:"maxSize,omitempty" jsonschema:"PNG long side limit in pixels. Default 1024, maximum 2048."`
+	Base    string `json:"base,omitempty" jsonschema:"Elyx Git preview only. External dependencies are not revision isolated."`
 }
 
 func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderInput) (*mcp.CallToolResult, any, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	a, e := p.args("render", in.selection)
 	if e != nil {
 		return nil, nil, e
@@ -162,29 +166,63 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 		return nil, nil, errors.New("maxSize must be 1..2048")
 	}
 	a = append(a, "--max-size="+strconv.Itoa(in.MaxSize), "--no-annotations", "-o", "-")
-	image := func(args []string) (*mcp.ImageContent, error) {
-		b, e := p.run(ctx, args...)
-		if e != nil {
-			return nil, e
+	image := func(args []string) (*mcp.ImageContent, object, error) {
+		var warnings warningLog
+		b, err := p.capture(ctx, &warnings, args...)
+		if err != nil {
+			return nil, nil, err
 		}
-		if _, e := png.DecodeConfig(bytes.NewReader(b)); e != nil {
-			return nil, e
+		cfg, err := png.DecodeConfig(bytes.NewReader(b))
+		if err != nil {
+			return nil, nil, err
 		}
-		return &mcp.ImageContent{MIMEType: "image/png", Data: b}, nil
+		info := object{"width": cfg.Width, "height": cfg.Height, "cliStderr": warnings.buf.String(), "stderrTruncated": warnings.truncated}
+		return &mcp.ImageContent{MIMEType: "image/png", Data: b}, info, nil
 	}
-	now, e := image(a)
-	if e != nil {
-		return nil, nil, e
+	now, working, err := image(a)
+	if err != nil {
+		return nil, nil, err
+	}
+	report := object{"maxSize": in.MaxSize, "working": working}
+	if in.Ref != "" {
+		// Layout size can differ from the painted bounds. Never borrow it for a Git preview.
+		d, err := p.tree(ctx, treeInput{selection: in.selection, Fields: []string{"resolvedSize"}})
+		if err != nil {
+			working["layoutError"] = err.Error()
+		} else {
+			node, _ := d["tree"].(object)
+			size, _ := node["resolvedSize"].(object)
+			w, _ := size["width"].(float64)
+			h, _ := size["height"].(float64)
+			if w > 0 && h > 0 {
+				working["resolvedSize"] = size
+				working["pixelsPerLayoutUnit"] = object{"x": float64(working["width"].(int)) / w, "y": float64(working["height"].(int)) / h}
+			}
+		}
 	}
 	result := &mcp.CallToolResult{}
 	if in.Base != "" {
-		before, e := image(append(a, "--git-ref="+in.Base))
-		if e != nil {
-			return nil, nil, e
+		before, preview, err := image(append(a, "--git-ref="+in.Base))
+		if err != nil {
+			return nil, nil, err
 		}
-		msg := fmt.Sprintf("Base then working tree. Identical PNG bytes: %t", bytes.Equal(before.Data, now.Data))
-		result.Content = []mcp.Content{&mcp.TextContent{Text: msg}, before}
+		report["base"] = in.Base
+		report["basePreview"] = preview
+		report["comparisonScope"] = "Unverified Git preview then working image. React/CSS may use working files in both. Render separate trusted checkouts for revision evidence."
+		report["dependenciesVerified"] = false
+		report["identicalPreviewBytes"] = bytes.Equal(before.Data, now.Data)
+		result.Content = append(result.Content, before)
 	}
 	result.Content = append(result.Content, now)
-	return result, nil, nil
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		return nil, nil, err
+	}
+	text := &mcp.TextContent{Text: string(encoded)}
+	if in.Base != "" {
+		result.Content = append([]mcp.Content{text}, result.Content...)
+	} else {
+		result.Content = append(result.Content, text)
+	}
+	return result, report, nil
 }

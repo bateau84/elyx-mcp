@@ -15,6 +15,8 @@ A reviewer has a proposed change from 5 to 6 px and a request to leave the dialo
 
 The reviewer can accept evidence about the two selected uses while withholding a project-wide conclusion. If the base revision cannot be rendered, the reviewer sees that comparison is unavailable.
 
+In a React project, change only an imported CSS colour. If both Git previews use working styles, withhold the verdict. Render the same occurrence in independent checkouts and inspect the change at adequate resolution.
+
 ## Illustrates
 
 - [Judge the reach of a proposed edit](../../design/user-stories/us-003-review-impact.md)

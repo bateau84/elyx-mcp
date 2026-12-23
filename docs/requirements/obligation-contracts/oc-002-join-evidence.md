@@ -21,6 +21,8 @@ A caller combining results must establish that the participating tools refer to 
 
 One successful definition lookup may serve several branches within the same checkout. The branches must remain independently attributable. Missing metadata, ambiguous matches, stale results or changes during inspection require an unresolved result or an explicit stop. A definition match establishes identity only.
 
+A direct React export and a declared product implementation can differ. Keep both roles even when they point to the same symbol. Preserve document keys and fragments. Verify each peer address independently.
+
 ## Verify
 
 Resolve two uses with a shared definition and count both branches and lookups. Repeat with stale, absent and duplicate matches. None may be presented as a verified definition.
