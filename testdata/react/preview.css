@@ -1,0 +1,2 @@
+:root { --face: monospace; }
+.label { font: 700 32px/40px var(--face); color: #6042cd; }

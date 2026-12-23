@@ -24,6 +24,10 @@ This is a consumer contract for the progress experiment. The caller launches the
 3. Validate both design results before contacting code-intel. Reject unexpected descendants, missing token bindings and malformed code addresses. Share one pending `intel.symbol_definition` request per code address within this run. Require a fresh index, no incomplete flag and exactly one matching file and symbol. Require a nonnegative integer row and preserve zero.
 4. Return a document with one branch per use. Reject an unexpected occurrence, absent code link, stale or incomplete result, missing definition or ambiguous match. The probe stops on error.
 
+## React projects
+
+Discover the project relation names. A file-level OKF reference may identify a sheet only. Select a declaration separately and carry `code.props` and context. Join `rendered_by` and `implemented_by` independently. Resolve CSS values through their actual stylesheet and theme. Never substitute annotation tokens for production bindings.
+
 ## Conformance and limits
 
 Both branches must survive even when the definition is shared. Expect `screen.elyx#bar` at 5 px and `screen.elyx#secondary` at 7 px, with `controls.elyx#progress` and `progress.js#drawProgress` at row 1. When OpenCode exposes nested calls, check one OKF call, two design calls and one code call.

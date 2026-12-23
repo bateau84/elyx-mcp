@@ -1,0 +1,6 @@
+import "Preview.tsx" as app
+morning = frame : app.Preview {
+  width: 1280px, height: 1600px,
+  props: {scenario: "morning"},
+  meta: {code: "Board.tsx#Board", document: "design.md", spec: "spec.md#board", scenario: "morning.md", note: "unrelated.md"}
+}

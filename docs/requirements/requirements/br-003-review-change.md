@@ -15,6 +15,8 @@ A reviewer must be able to inspect a proposed change without editing project sou
 - A search reports when failures or limits prevent a complete answer. An unavailable baseline cannot be reported as unchanged.
 - A finding identifies a design concern. It does not establish a regression in the running application.
 
+- Preserve successful renderer warnings, disclose scaling and distinguish a preview from a revision-isolated comparison.
+
 ## Verify
 
 Change only one local height. Compare both renders in the stated order and inspect the unaffected occurrence. Break another design file and repeat the search. Distinguish a partial search from a successful search with zero matches. Compare source contents before and after inspection.

@@ -47,8 +47,13 @@ Split token addresses at the final `#` before normalizing the file path.
 | `instance_of` | Component file and symbol from `instanceOf` |
 | `contains` | Addressable immediate child |
 | `uses_token` | Distinct qualified token in resolved token/value pairs outside child and metadata subtrees |
+| `rendered_by` | Direct `code.file#export` from the resolved React component, normalized relative to the root when local |
 | `implemented_by` | Literal `meta.code` |
-| `references_document` | Literal `meta.document` |
+| `references_document` | Literal `meta.document` or a selected string field, with its `metadataKey` |
+
+`documentKeys` accepts up to 16 distinct additional top-level metadata keys. Blank keys and `code` are invalid. The default `document` stays enabled. Repeat the same keys for reverse queries and match the whole address including any fragment. Keys, CSS and transitive React dependencies outside this scope cannot be excluded by `partial: false`.
+
+Search and reference responses retain tree stderr for up to eight boards in `treeWarnings` with per-board `stderrTruncated`. `warningsTruncated` signals additional boards with messages. This limit concerns diagnostic text. `partial` concerns reference discovery.
 
 The adapter does not resolve metadata links against peer systems. Importers can include boards that never use the selected token.
 

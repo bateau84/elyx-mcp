@@ -92,7 +92,8 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 }
 
 type referenceInput struct {
-	Override *string `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
+	DocumentKeys []string `json:"documentKeys,omitempty" jsonschema:"Additional top-level meta string keys for document addresses, e.g. spec and scenario. Always includes document."`
+	Override     *string  `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
 	scope
 	Address   string `json:"address" jsonschema:"Exact project-relative path#declaration or code metadata address"`
 	Direction string `json:"direction,omitempty" jsonschema:"incoming (default) or outgoing"`
@@ -107,6 +108,18 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	}
 	if in.Direction != "incoming" && in.Direction != "outgoing" {
 		return nil, errors.New("unrecognized direction")
+	}
+	keys := []string{"document"}
+	for _, key := range in.DocumentKeys {
+		if strings.TrimSpace(key) == "" || key == "code" {
+			return nil, errors.New("documentKeys requires nonblank keys other than code")
+		}
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+		if len(keys) > 17 {
+			return nil, errors.New("at most 16 additional document keys")
+		}
 	}
 	return p.scan(ctx, in.scope, func(n object, emit func(object)) {
 		src := p.address(n)
@@ -126,11 +139,21 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			}
 		}
 		meta, _ := n["meta"].(object)
+		if component, ok := n["code"].(object); ok {
+			file, _ := component["file"].(string)
+			export, _ := component["export"].(string)
+			if file != "" && export != "" {
+				edge("rendered_by", p.relative(file)+"#"+export)
+			}
+		}
 		if code, ok := meta["code"].(string); ok {
 			edge("implemented_by", code)
 		}
-		if doc, ok := meta["document"].(string); ok {
-			edge("references_document", doc)
+		for _, key := range keys {
+			doc, _ := meta[key].(string)
+			if doc != "" && (in.Direction == "outgoing" || (in.Override == nil && doc == in.Address)) {
+				emit(object{"relation": "references_document", "destination": doc, "metadataKey": key})
+			}
 		}
 		children, _ := n["children"].([]any)
 		for _, v := range children {
@@ -245,6 +268,8 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	rows := []object{}
 	failures := []string{}
 	scanned := 0
+	var warnings []object
+	warningsTruncated := false
 	truncated := false
 	inspect := func(path string) error {
 		if ctx.Err() != nil {
@@ -258,6 +283,13 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 			}
 			failures = append(failures, path)
 			return nil
+		}
+		if msg, ok := d["cliStderr"].(string); ok {
+			if len(warnings) < 8 {
+				warnings = append(warnings, object{"board": path, "cliStderr": msg, "stderrTruncated": d["stderrTruncated"]})
+			} else {
+				warningsTruncated = true
+			}
 		}
 		walk(d["tree"].(object), func(n object) {
 			if truncated || p.address(n) == "" {
@@ -308,8 +340,13 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return object{
+	result := object{
 		"results": rows, "scanned": scanned, "failed": failures, "truncated": truncated,
 		"resolutionIssues": issues, "partial": truncated || len(failures) > 0 || len(issues) > 0,
-	}, nil
+	}
+	if len(warnings) > 0 {
+		result["treeWarnings"] = warnings
+		result["warningsTruncated"] = warningsTruncated
+	}
+	return result, nil
 }

@@ -42,7 +42,7 @@ Try these arguments with `-root testdata/basic`.
 | `design_tokens` | `{"path":"tokens.elyx","name":"colors.accent"}` | Matching public token. Omit the name for all exports. |
 | `design_references` | `{"address":"tokens.elyx#colors.accent"}` | Incoming matches. Use `direction:"outgoing"` to follow an occurrence. |
 | `design_diagnostics` | `{"path":"tokens.elyx","importers":true}` | CLI findings and candidate importers. Use `{}` for project diagnostics. |
-| `design_render` | `{"path":"screen.elyx","ref":"bar"}` | PNG. Add `base:"HEAD"` in a Git project for base and working images plus a byte equality check. |
+| `design_render` | `{"path":"screen.elyx","ref":"bar"}` | PNG. Add `base:"HEAD"` in a Git project for an unverified Git preview and working image. |
 
 Elyx supplies layout, hit testing, token values, diagnostics and rendering.
 Go adds field selection, metadata search and reference traversal. Retain
@@ -71,6 +71,18 @@ outside the selected file. See the [coverage contract](docs/architecture/spec/ar
 and [regression cases](docs/architecture/qualification/qr-003-discovery.md).
 Each CLI invocation has a 15-second deadline and 8 MiB stdout limit. Up to two
 run concurrently. JSON tools have a one-minute overall deadline.
+
+## Inspect React without losing evidence
+
+Use the repository root when code and design live in different subdirectories. Only inspect trusted projects. Rendering and tree expansion can execute project code. Install project dependencies and check the npm launcher with Node on PATH. A bare native executable can pass `elyx -V` while missing the props analyzer. Try `elyx code preview Preview.tsx#Preview --prop scenario=morning` inside `testdata/react`. Check actual rendered content as well as prop analysis.
+
+For a server rooted at `testdata/react` try these inputs.
+
+- `design_tree` — `{"path":"board.elyx","ref":"morning","fields":["code","meta","resolvedSize"]}`. Inspect the direct export and props even when `instanceOf` is null.
+- `design_references` — `{"address":"board.elyx#morning","direction":"outgoing","documentKeys":["spec","scenario"]}`. Distinguish `rendered_by` from `implemented_by`. Repeat incoming lookups with the same keys. Verify metadata in its owning system. CSS variables and transitive React calls require source inspection.
+- `design_render` — `{"path":"board.elyx","ref":"morning","maxSize":1600}`. Inspect `working.cliStderr` and `stderrTruncated` even after clean diagnostics. The default 1024 px cap can shrink the 1280 × 1600 frame. Check the returned dimensions before judging detail. The maximum is 2048.
+
+**Git previews do not isolate dependencies.** A CSS-only edit can produce identical preview bytes even when the application changed. Use separate trusted checkouts with matching toolchains and each revision's dependencies. Render each independently without `base`. See the [React qualification](docs/architecture/qualification/qr-004-react.md).
 
 ## Verify
 

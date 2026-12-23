@@ -41,9 +41,17 @@ Use canonical project-relative regular `.elyx` paths without symlinks or a leadi
 
 ## Execution and compatibility
 
-The adapter allows two simultaneous CLI invocations, each with a 15-second context including slot wait. It limits stdout to 8 MiB and stderr to 8 KiB per invocation. JSON requests have a one-minute context. A CLI error, missing required tree or summary, malformed JSON or unreadable PNG header fails the request. A failed baseline yields no comparison.
+The adapter allows two simultaneous CLI invocations, each with a 15-second context including slot wait. It limits stdout to 8 MiB and stderr to 8 KiB per invocation. Render and JSON requests each have a one-minute context. A CLI error, missing required tree or summary, malformed JSON or unreadable PNG header fails the request. A failed baseline yields no comparison.
 
 Elyx 1.0.2 is the tested baseline. Recheck selection identity, CLI output shapes, diagnostic exit handling and PNG order before claiming compatibility with another release.
+
+## Render evidence
+
+A single image is followed by a JSON text block. With `base` the JSON text comes first, then the Git preview and working PNG. The same report is available as structured content. `working` and optional `basePreview` each contain PNG `width` and `height`, `cliStderr` (untrusted diagnostic text) and `stderrTruncated`. Drain stderr beyond the first 8192 bytes. Direct JSON tools expose those stderr fields when present. Diagnostics and renderer warnings answer separate questions.
+
+For a working `ref`, a second tree read supplies positive `resolvedSize` dimensions and `pixelsPerLayoutUnit` (pixel width and height divided by their respective layout dimensions). These ratios include rounding and possible overflow. Whole boards, missing sizes and historical previews have no inferred ratios. A failed layout lookup records `layoutError` and preserves the PNG.
+
+`base` adds `comparisonScope`, `dependenciesVerified: false` and `identicalPreviewBytes`. External sources may come from the current checkout in both images. Validate a revision claim with independent renders in separate trusted checkouts.
 
 ## Conformance
 
