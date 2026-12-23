@@ -23,7 +23,7 @@ external_refs:
 
 # Render scope and scan diagnostics (QR-006)
 
-Run `go test -count=1 -v -run 'Evidence|PaintOverflow|ReactPreview' ./...` with Git, Node and the packaged Elyx 1.0.2 launcher on PATH. A skipped case leaves the corresponding claim open. The fixtures reduce the YuHaul Board investigation to local inputs.
+Run `go test -count=1 -v -run 'Evidence|PaintOverflow|ReactPreview|ExecutionDeadline' ./...` with Git, Node and the packaged Elyx 1.0.2 launcher on PATH. A skipped case leaves the corresponding claim open. The fixtures reduce the YuHaul Board investigation to local inputs.
 
 ## Render checks
 
@@ -38,7 +38,7 @@ To check warning attribution, put an unsupported CSS declaration in one componen
 
 ## Discovery checks
 
-- Use both 0 and "0" as depth. For a direct code export, use its project-relative file and exact export. A file alone, an absolute path and a leading ./ produce a hint. Preserve literal document matches.
+- Check 0 and 1000000 as both JSON numbers and decimal strings for depth. For a direct code export, use its project-relative file and exact export. A file alone, an absolute path and a leading ./ produce a hint. Preserve literal document matches.
 - Place malformed code and numeric scenario metadata on a Git-ignored board. Keep the literal code row, report both issues and mark the search partial. A scoped search still checks candidate dependencies.
 - Use an unavailable executable to exercise per-board failure details. Occupy all worker slots and expire the caller to exercise queue cancellation. This does not measure throughput under production load.
 

@@ -59,7 +59,16 @@ func (p project) tree(ctx context.Context, in treeInput) (object, error) {
 		return nil, e
 	}
 	if in.Depth != nil && in.Depth != "" {
-		depth := fmt.Sprint(in.Depth)
+		var depth string
+		switch value := in.Depth.(type) {
+		case string:
+			depth = value
+		case float64:
+			// JSON numbers can otherwise acquire exponent notation at 1e6.
+			depth = strconv.FormatFloat(value, 'f', -1, 64)
+		case int:
+			depth = strconv.Itoa(value)
+		}
 		if depth != "shallow" && depth != "full" {
 			if _, err := strconv.ParseUint(depth, 10, 32); err != nil {
 				return nil, errors.New("depth requires shallow, full, or a nonnegative integer")

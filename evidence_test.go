@@ -41,9 +41,12 @@ func TestRenderEvidence(t *testing.T) {
 			t.Fatalf("scale %d: %v %v", bad, r, err)
 		}
 	}
-	for _, depth := range []any{0, "0"} {
-		if d := q.data("tree", object{"path": "screen.elyx", "ref": "bar", "depth": depth}); d["depth"] != 0.0 {
-			t.Fatal(d["depth"])
+	for _, tc := range []struct {
+		depth any
+		want  float64
+	}{{0, 0}, {"0", 0}, {1000000, 1000000}, {"1000000", 1000000}} {
+		if d := q.data("tree", object{"path": "screen.elyx", "ref": "bar", "depth": tc.depth}); d["depth"] != tc.want {
+			t.Fatalf("depth %T(%v): got %v, want %v", tc.depth, tc.depth, d["depth"], tc.want)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(p.root, "pinned.elyx"), []byte(`@with-context(appearance = "dark")
