@@ -28,6 +28,8 @@ This is a consumer contract for the progress experiment. The caller launches the
 
 Discover the project relation names. A file-level OKF reference may identify a sheet only. Select a declaration separately and carry `code.props` and context. Join `rendered_by` and `implemented_by` independently. Resolve CSS values through their actual stylesheet and theme. Never substitute annotation tokens for production bindings.
 
+When joining reference results, first check `coverage` against the relationship and document keys the question needs. For older servers with no coverage object, verify support separately or leave negative claims unresolved. For supported edges check `partial` before concluding absence. Keep any verified direct matches when a different branch requires source inspection.
+
 ## Conformance and limits
 
 Both branches must survive even when the definition is shared. Expect `screen.elyx#bar` at 5 px and `screen.elyx#secondary` at 7 px, with `controls.elyx#progress` and `progress.js#drawProgress` at row 1. When OpenCode exposes nested calls, check one OKF call, two design calls and one code call.

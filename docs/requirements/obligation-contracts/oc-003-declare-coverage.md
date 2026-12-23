@@ -18,7 +18,8 @@ The reviewer supplies the intended board or project, context and subject. The se
 - A failed query leaves the question open.
 - An unresolved import or missing declaration that could hide a match makes the answer incomplete even when the board opens.
 - A partial result can establish a positive match. It cannot establish absence.
-- A successful empty result excludes matches only within the searched scope and supported relationships.
+- Each successful reference query identifies the direct relations and document keys it considered. A complete, empty search only excludes those matches in the selected scope.
+- Report unsupported CSS variable and transitive React dependency discovery independently of scan completeness. Preserve literal metadata matches for the same address.
 - A missing comparison image leaves the comparison unresolved. A diagnostic finding can be valid evidence even when the design is invalid.
 
 - Disclose clipped stderr and the size of each returned PNG. A successful image may still omit unsupported styling.
@@ -26,7 +27,7 @@ The reviewer supplies the intended board or project, context and subject. The se
 
 ## Verify
 
-Contrast a valid empty query with a capped query, a malformed neighbouring file and a missing revision. The reviewer must be able to distinguish all four outcomes and choose whether to narrow, repair or retry.
+Compare a CSS address with and without a matching metadata key. Neither result establishes CSS use. Contrast a valid empty query with a capped query, a malformed neighbouring file and a missing revision. The reviewer must be able to distinguish all four outcomes and choose whether to narrow, repair or retry.
 
 ## Refines
 

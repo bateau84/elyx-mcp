@@ -50,3 +50,4 @@ Start with the anchor for product intent. Read the requirements and obligations 
 - [Nested selections, token identity and incomplete joins (QR-002)](architecture/qualification/qr-002-boundaries.md)
 - [Discovery after the first review (QR-003)](architecture/qualification/qr-003-discovery.md)
 - [React references, renderer warnings and revision evidence (QR-004)](architecture/qualification/qr-004-react.md)
+- [Reference coverage and unsupported dependencies (QR-005)](architecture/qualification/qr-005-reference-coverage.md)

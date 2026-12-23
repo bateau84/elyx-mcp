@@ -95,7 +95,7 @@ type referenceInput struct {
 	DocumentKeys []string `json:"documentKeys,omitempty" jsonschema:"Additional top-level meta string keys for document addresses, e.g. spec and scenario. Always includes document."`
 	Override     *string  `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
 	scope
-	Address   string `json:"address" jsonschema:"Exact project-relative path#declaration or code metadata address"`
+	Address   string `json:"address" jsonschema:"Exact design address, direct React export or metadata destination. CSS addresses match literal links only."`
 	Direction string `json:"direction,omitempty" jsonschema:"incoming (default) or outgoing"`
 }
 
@@ -121,7 +121,7 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			return nil, errors.New("at most 16 additional document keys")
 		}
 	}
-	return p.scan(ctx, in.scope, func(n object, emit func(object)) {
+	result, err := p.scan(ctx, in.scope, func(n object, emit func(object)) {
 		src := p.address(n)
 		if in.Direction == "outgoing" && (src != in.Address || !in.matchesOverride(n)) {
 			return
@@ -180,6 +180,23 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			}
 		}
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Report what the query could discover independently of the rows found.
+	// An address suffix cannot establish which relationship the caller meant.
+	relations := []string{"contains", "instance_of", "uses_token", "rendered_by", "implemented_by", "references_document"}
+	if in.Direction == "incoming" && in.Override != nil {
+		relations = []string{"contains"}
+		keys = []string{}
+	}
+	result["coverage"] = object{
+		"relations":                   relations,
+		"documentKeys":                keys,
+		"cssVariableDependencies":     "unsupported",
+		"transitiveReactDependencies": "unsupported",
+	}
+	return result, nil
 }
 
 func (in referenceInput) matchesOverride(n object) bool {

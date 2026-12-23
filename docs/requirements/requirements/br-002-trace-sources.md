@@ -18,8 +18,9 @@ An agent must be able to trace a documented use to its resolved token and declar
 - A token binding exposes both the qualified origin and resolved value. A token of the same name in another file stays separate.
 - A developer can follow a declared code address to a candidate definition. Two uses may share one lookup while remaining separate results.
 - Missing or ambiguous evidence leaves the affected link unresolved. An authored link alone cannot establish implementation behaviour.
-
 - Distinguish a directly rendered code export from an authored implementation link. Support project-selected document metadata without assuming a universal vocabulary.
+
+- A caller can distinguish an unsupported dependency question from a complete search with no direct links, even when both use the same address.
 
 ## Verify
 
