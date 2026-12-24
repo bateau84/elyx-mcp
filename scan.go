@@ -100,7 +100,7 @@ type referenceInput struct {
 }
 
 func (p project) references(ctx context.Context, in referenceInput) (object, error) {
-	if in.Address == "" {
+	if strings.TrimSpace(in.Address) == "" {
 		return nil, errors.New("address required")
 	}
 	if in.Direction == "" {
@@ -121,6 +121,8 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			return nil, errors.New("at most 16 additional document keys")
 		}
 	}
+	var metadataIssues []object
+	moreIssues := false
 	result, err := p.scan(ctx, in.scope, func(n object, emit func(object)) {
 		src := p.address(n)
 		if in.Direction == "outgoing" && (src != in.Address || !in.matchesOverride(n)) {
@@ -146,11 +148,32 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 				edge("rendered_by", p.relative(file)+"#"+export)
 			}
 		}
-		if code, ok := meta["code"].(string); ok {
-			edge("implemented_by", code)
+		// Preserve literal links for compatibility. Flag malformed metadata
+		// only when this query can inspect it, including non-string values.
+		value := func(key string) string {
+			raw, exists := meta[key]
+			if !exists || (in.Direction == "incoming" && in.Override != nil) {
+				return ""
+			}
+			v, _ := raw.(string)
+			reason := ""
+			if strings.TrimSpace(v) == "" {
+				reason = "expected-nonempty-string"
+			} else if key == "code" && !symbolAddress(v) {
+				reason = "expected-file-and-symbol"
+			}
+			if reason != "" {
+				if len(metadataIssues) < 20 {
+					metadataIssues = append(metadataIssues, object{"source": src, "key": key, "reason": reason})
+				} else {
+					moreIssues = true
+				}
+			}
+			return v
 		}
+		edge("implemented_by", value("code"))
 		for _, key := range keys {
-			doc, _ := meta[key].(string)
+			doc := value(key)
 			if doc != "" && (in.Direction == "outgoing" || (in.Override == nil && doc == in.Address)) {
 				emit(object{"relation": "references_document", "destination": doc, "metadataKey": key})
 			}
@@ -190,13 +213,34 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		relations = []string{"contains"}
 		keys = []string{}
 	}
+	if len(metadataIssues) > 0 {
+		result["metadataIssues"] = metadataIssues
+		result["metadataIssuesTruncated"] = moreIssues
+		result["partial"] = true
+	}
+	// A literal document destination can be a path alone. Do not rewrite it
+	// or guess the intended relationship from its suffix.
+	if !symbolAddress(in.Address) {
+		result["addressHint"] = "Exact literal lookup. Use project-relative file#symbol for code and design identities. File-only document links can still match."
+	}
 	result["coverage"] = object{
+		"addressMatching":             "exact",
+		"destinationsVerified":        false,
 		"relations":                   relations,
 		"documentKeys":                keys,
 		"cssVariableDependencies":     "unsupported",
 		"transitiveReactDependencies": "unsupported",
 	}
 	return result, nil
+}
+
+func symbolAddress(address string) bool {
+	i := strings.LastIndexByte(address, '#')
+	if i <= 0 || strings.TrimSpace(address[i+1:]) == "" {
+		return false
+	}
+	file := address[:i]
+	return filepath.IsLocal(file) && filepath.ToSlash(filepath.Clean(file)) == file && !strings.Contains(file, "\\") && !strings.Contains(file, ":")
 }
 
 func (in referenceInput) matchesOverride(n object) bool {
@@ -284,6 +328,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	}
 	rows := []object{}
 	failures := []string{}
+	failureDetails := []object{}
 	scanned := 0
 	var warnings []object
 	warningsTruncated := false
@@ -295,10 +340,22 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 		scanned++
 		d, err := p.tree(ctx, treeInput{selection: selection{Path: path, Context: s.Context}, Depth: "full"})
 		if err != nil {
-			if s.Path != "" {
+			if s.Path != "" || ctx.Err() != nil {
 				return err
 			}
 			failures = append(failures, path)
+			detail := object{"path": path, "reason": "tree-error"}
+			var ce *commandError
+			if errors.As(err, &ce) {
+				detail["phase"] = ce.phase
+				detail["reason"] = ce.err.Error()
+			} else {
+				// Bound diagnostic text independently of the number of files.
+				if len(failureDetails) < 8 {
+					detail["message"] = fmt.Sprintf("%.256s", err.Error())
+				}
+			}
+			failureDetails = append(failureDetails, detail)
 			return nil
 		}
 		if msg, ok := d["cliStderr"].(string); ok {
@@ -358,7 +415,9 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 		return nil, err
 	}
 	result := object{
-		"results": rows, "scanned": scanned, "failed": failures, "truncated": truncated,
+		"inventoryScope": object{"gitignoreApplied": false, "path": s.Path, "maxFiles": maxFiles},
+		"failureDetails": failureDetails,
+		"results":        rows, "scanned": scanned, "failed": failures, "truncated": truncated,
 		"resolutionIssues": issues, "partial": truncated || len(failures) > 0 || len(issues) > 0,
 	}
 	if len(warnings) > 0 {

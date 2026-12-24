@@ -63,6 +63,8 @@ Every successful `design_references` result includes a `coverage` object. For a 
 
 ```json
 {
+  "addressMatching": "exact",
+  "destinationsVerified": false,
   "relations": ["contains", "instance_of", "uses_token", "rendered_by", "implemented_by", "references_document"],
   "documentKeys": ["document"],
   "cssVariableDependencies": "unsupported",
@@ -98,6 +100,14 @@ when Elyx confirms the board imports none of the affected files transitively.
 Otherwise retain the candidate findings as a group. Restricted inclusion rules
 or unknown importer coverage can make this conservative. No completeness claim
 extends beyond the inventory, supported relationships or current context.
+
+## Scope and diagnostic evidence
+
+Both scans report `inventoryScope` with `path` (empty for all boards), `maxFiles` and `gitignoreApplied: false`. Git-ignored files can still be imported. Keep experiments outside the scan root or use a specific board and acknowledge the narrower scope.
+
+Workspace tree failures preserve the `failed` paths and add one `failureDetails` entry per path. Timeout entries identify the phase. Other tree errors include up to 256 characters of untrusted diagnostic text for the first eight failures. A failed explicit board remains a tool error. The overall deadline can end a request before any result.
+
+For references, `addressHint` flags inputs unsuitable for project-relative file and symbol lookup. A file-only document address remains valid. Never rewrite a literal metadata edge or guess a basename. A non-string or empty selected metadata value, or a malformed code address, sets `partial` and adds a source, key and reason to `metadataIssues` (20 samples, then `metadataIssuesTruncated`). A nonempty malformed code string remains visible as declared. Incoming containment-only queries ignore metadata. No successful lookup verifies a file, symbol or anchor in another system.
 
 ## Conformance
 

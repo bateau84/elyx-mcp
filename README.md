@@ -69,11 +69,17 @@ Check relationship support and `partial` before concluding that a reference is a
 editor diagnostics across a bounded inventory because a dependency can fail
 outside the selected file. See the [coverage contract](docs/architecture/spec/ars-002-discovery.md)
 and [regression cases](docs/architecture/qualification/qr-003-discovery.md).
-Each CLI invocation has a 15-second deadline and 8 MiB stdout limit. Up to two
-run concurrently. JSON tools have a one-minute overall deadline.
+Two CLI calls can run concurrently. Each has 15 seconds after admission and
+8 MiB of stdout. The one-minute request deadline includes queueing.
+Inspect `failureDetails` alongside `failed`. Keep scratch boards outside the
+project. Git ignore rules do not exclude them from scans.
 
 ## Interpret a reference result
 
+Use `design_references` for direct React consumers. Convert an in-root absolute
+`code.file` to the exact project-relative path and append `#Export`.
+`design_find` searches names and metadata. It cannot establish consumer coverage.
+Inspect `addressHint` and `metadataIssues` before interpreting an empty result.
 Read `coverage` on each successful `design_references` response. Check that
 `relations` includes the intended edge and `documentKeys` includes any required
 metadata key. Only then can an empty result with `partial: false` exclude a
@@ -98,6 +104,16 @@ For a server rooted at `testdata/react` try these inputs.
 - `design_render` — `{"path":"board.elyx","ref":"morning","maxSize":1600}`. Inspect `working.cliStderr` and `stderrTruncated` even after clean diagnostics. The default 1024 px cap can shrink the 1280 × 1600 frame. Check the returned dimensions before judging detail. The maximum is 2048.
 
 **Git previews do not isolate dependencies.** A CSS-only edit can produce identical preview bytes even when the application changed. Use separate trusted checkouts with matching toolchains and each revision's dependencies. Render each independently without `base`. See the [React qualification](docs/architecture/qualification/qr-004-react.md).
+
+## Interpret a render
+
+For a closer look, try `{"path":"screen.elyx","ref":"bar","scale":2,"maxSize":1024}`.
+The basic bar renders at 600 × 10. Raising the cap alone cannot enlarge it.
+Check the actual dimensions and compare `requestedContext` with
+`working.effectiveContext` when present. A pinned declaration can win.
+Warnings can originate elsewhere in the file. Neither the absence of warnings
+nor preview equality establishes visual correctness. See the
+[qualification cases](docs/architecture/qualification/qr-006-render-scope.md).
 
 ## Verify
 

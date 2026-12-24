@@ -69,11 +69,11 @@ func tool(name, desc string) *mcp.Tool {
 func (p project) server() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "elyx-mcp", Version: "0.1.0"}, nil)
 	register(s, "design_tree", "Resolve a design file or occurrence. For React request code (file, export, props), meta and resolvedSize. Children are design layers, not DOM nodes.", p.tree)
-	register(s, "design_find", "Find by ref, board point (at), rectangle (in), or search resolved names and metadata by query.", p.find)
+	register(s, "design_find", "Find by ref, board point (at), rectangle (in), or search resolved names and metadata by query. For direct code export consumers use design_references.", p.find)
 	register(s, "design_tokens", "Export public Elyx tokens only, excluding CSS variables. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
 	register(s, "design_diagnostics", "Check Elyx diagnostics only. Render to inspect renderer warnings. Importers are candidate files only.", p.diagnostics)
-	register(s, "design_references", "Trace exact addresses including rendered_by (direct React export), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Check coverage before partial. CSS variable use and transitive React dependencies are unsupported even when partial is false. A CSS address can still match an explicit link.", p.references)
-	mcp.AddTool(s, tool("design_render", "Render a PNG and inspect stderr, truncation and dimensions. Base is a preview only: React/CSS may use working files. Verify revisions with separate trusted checkouts."), p.render)
+	register(s, "design_references", "Use project-relative file#export for code. Trace exact addresses including rendered_by (direct React export), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Check coverage before partial. CSS variable use and transitive React dependencies are unsupported even when partial is false. A CSS address can still match an explicit link.", p.references)
+	mcp.AddTool(s, tool("design_render", "Render a PNG. Warnings cover the file. Check effective context. Output/layout ratios cannot verify scale. Base is a preview only: React/CSS may use working files. Verify revisions with separate trusted checkouts."), p.render)
 	return s
 }
 
@@ -129,15 +129,30 @@ func (w *warningLog) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+type commandError struct {
+	phase, command string
+	err            error
+}
+
+func (e *commandError) Error() string {
+	return fmt.Sprintf("elyx %s (%s): %v", e.command, e.phase, e.err)
+}
+func (e *commandError) Unwrap() error { return e.err }
+
 func (p project) capture(ctx context.Context, stderr *warningLog, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
+	// The request deadline bounds queueing. Start the subprocess budget
+	// only after admission so other work cannot consume that budget.
+	if ctx.Err() != nil {
+		return nil, &commandError{"queue", args[0], ctx.Err()}
+	}
 	select {
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, &commandError{"queue", args[0], ctx.Err()}
 	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, p.bin, args...)
 	cmd.Dir = p.root
 	cmd.WaitDelay = time.Second
@@ -145,7 +160,7 @@ func (p project) capture(ctx context.Context, stderr *warningLog, args ...string
 	cmd.Stdout, cmd.Stderr = out, stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, &commandError{"execution", args[0], ctx.Err()}
 	}
 	if err != nil {
 		// Elyx returns 1 for findings as well as scan failures.

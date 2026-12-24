@@ -34,14 +34,14 @@ Use canonical project-relative regular `.elyx` paths without symlinks or a leadi
 | Tool | Contract |
 | --- | --- |
 | `design_find` | Choose exactly one of `ref`, `at` (x,y), `in` (x,y,width,height) or `query`. The first three require a path. Coordinates are board coordinates. Spatial hits may request `clickThrough`. Results can be capped and expose `truncated`. |
-| `design_tree` | Pass `depth` as a string, using shallow, full or an instance budget. A nonempty `fields` list filters each node while retaining existing `target` and `children`. Inspect source identity and override separately from `instanceOf`. |
+| `design_tree` | Use `shallow`, `full` or a nonnegative integer instance budget as a number or decimal string, including zero. A nonempty `fields` list filters each node while retaining existing `target` and `children`. Inspect source identity and override separately from `instanceOf`. |
 | `design_tokens` | Supply a file. Optional `name` matches the complete dotted scope and name exactly. A missing match yields an empty token list. |
 | `design_diagnostics` | Omit the path for the workspace. `importers: true` requires a file. A valid summary may contain findings even on CLI exit 1. |
-| `design_render` | Request a PNG. Omitted or zero `maxSize` means 1024, otherwise use 1–2048. With `base`, return comparison text, the Git image, then the working image. Equality concerns encoded bytes. |
+| `design_render` | Request a PNG. Optional integer `scale` requests 1–4 pixels per unit (default 1). The independent long-side cap can reduce this. Raising only the cap cannot enlarge an image. Omitted or zero `maxSize` means 1024, otherwise use 1–2048. With `base`, return comparison text, the Git image, then the working image. Equality concerns encoded bytes. |
 
 ## Execution and compatibility
 
-The adapter allows two simultaneous CLI invocations, each with a 15-second context including slot wait. It limits stdout to 8 MiB and stderr to 8 KiB per invocation. Render and JSON requests each have a one-minute context. A CLI error, missing required tree or summary, malformed JSON or unreadable PNG header fails the request. A failed baseline yields no comparison.
+The adapter allows two simultaneous CLI invocations, each with a 15-second execution budget starting after slot acquisition. The overall deadline bounds slot wait. Timeout errors distinguish queue and execution. It limits stdout to 8 MiB and stderr to 8 KiB per invocation. Render and JSON requests each have a one-minute context. A CLI error, missing required tree or summary, malformed JSON or unreadable PNG header fails the request. A failed baseline yields no comparison.
 
 Elyx 1.0.2 is the tested baseline. Recheck selection identity, CLI output shapes, diagnostic exit handling and PNG order before claiming compatibility with another release.
 
@@ -49,9 +49,11 @@ Elyx 1.0.2 is the tested baseline. Recheck selection identity, CLI output shapes
 
 A single image is followed by a JSON text block. With `base` the JSON text comes first, then the Git preview and working PNG. The same report is available as structured content. `working` and optional `basePreview` each contain PNG `width` and `height`, `cliStderr` (untrusted diagnostic text) and `stderrTruncated`. Drain stderr beyond the first 8192 bytes. Direct JSON tools expose those stderr fields when present. Diagnostics and renderer warnings answer separate questions.
 
-For a working `ref`, a second tree read supplies positive `resolvedSize` dimensions and `pixelsPerLayoutUnit` (pixel width and height divided by their respective layout dimensions). These ratios include rounding and possible overflow. Whole boards, missing sizes and historical previews have no inferred ratios. A failed layout lookup records `layoutError` and preserves the PNG.
+The report preserves `requestedScale` and `requestedContext`. Each image carries `warningScope: "file"`. Elyx 1.0.2 can report unrelated declarations. Isolate a declaration to attribute a warning. A clean render can still clip. For a selected working occurrence, `working.effectiveContext` comes from the accompanying tree when available. Inspect differences from the request, including pinned axes. This second read assumes a stable checkout.
 
-`base` adds `comparisonScope`, `dependenciesVerified: false` and `identicalPreviewBytes`. External sources may come from the current checkout in both images. Validate a revision claim with independent renders in separate trusted checkouts.
+For a working `ref`, a second tree read supplies positive `resolvedSize` dimensions and `outputToLayoutRatio` with deprecated alias `pixelsPerLayoutUnit` (pixel width and height divided by their respective layout dimensions). These ratios include rounding and possible overflow. `scaleVerified: false` accompanies the ratios even when they happen to agree. Whole boards, missing sizes and historical previews have no inferred ratios. A failed layout lookup records `layoutError` and preserves the PNG.
+
+`base` adds `revisionEquivalence: "unverified"`, `comparisonScope`, `dependenciesVerified: false` and `identicalPreviewBytes`. External sources may come from the current checkout in both images. Validate a revision claim with independent renders in separate trusted checkouts.
 
 ## Conformance
 

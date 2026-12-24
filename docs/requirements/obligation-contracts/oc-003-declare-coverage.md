@@ -25,6 +25,9 @@ The reviewer supplies the intended board or project, context and subject. The se
 - Disclose clipped stderr and the size of each returned PNG. A successful image may still omit unsupported styling.
 - A Git preview cannot certify that external code and CSS came from the requested revision. Equality of preview bytes alone leaves application impact unresolved.
 
+- A scan reports whether Git ignore rules applied. Preserve exact addresses and disclose malformed metadata separately from verified destinations.
+- Label file-wide warnings and preserve requested scale separately from the measured image dimensions. Overflow can enlarge the painted region. An output-to-layout ratio alone cannot establish scale.
+
 ## Verify
 
 Compare a CSS address with and without a matching metadata key. Neither result establishes CSS use. Contrast a valid empty query with a capped query, a malformed neighbouring file and a missing revision. The reviewer must be able to distinguish all four outcomes and choose whether to narrow, repair or retry.
