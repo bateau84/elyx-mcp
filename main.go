@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -53,9 +54,11 @@ func main() {
 	}
 }
 
+var errRequestDeadline = errors.New("request deadline exceeded")
+
 func register[I any](s *mcp.Server, name, desc string, f func(context.Context, I) (object, error)) {
 	mcp.AddTool(s, tool(name, desc), func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, object, error) {
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		ctx, cancel := context.WithTimeoutCause(ctx, time.Minute, errRequestDeadline)
 		defer cancel()
 		data, err := f(ctx, in)
 		return nil, data, err
@@ -66,14 +69,43 @@ func tool(name, desc string) *mcp.Tool {
 	return &mcp.Tool{Name: name, Description: desc, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}
 }
 
+// Report the running build, never the state of the inspected workspace.
+func serverVersion(info *debug.BuildInfo) string {
+	version := info.Main.Version
+	if version == "" || version == "(devel)" {
+		version = "devel"
+	}
+	var revision string
+	dirty := false
+	for _, item := range info.Settings {
+		switch item.Key {
+		case "vcs.revision":
+			revision = item.Value
+		case "vcs.modified":
+			dirty = item.Value == "true"
+		}
+	}
+	if revision != "" {
+		version = strings.TrimSuffix(version, "+dirty") + "+" + revision
+	}
+	if dirty && !strings.HasSuffix(version, "+dirty") {
+		version += ".dirty"
+	}
+	return version
+}
+
 func (p project) server() *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "elyx-mcp", Version: "0.1.0"}, nil)
-	register(s, "design_tree", "Resolve a design file or occurrence. For React request code (file, export, props), meta and resolvedSize. Children are design layers, not DOM nodes.", p.tree)
+	version := "unknown"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version = serverVersion(info)
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "elyx-mcp", Version: version}, nil)
+	register(s, "design_tree", "Resolve a design file or occurrence. For React request code (file, export, props), meta and resolvedSize. Children are design layers. Check contextAssessment before relying on CLI-reported axes.", p.tree)
 	register(s, "design_find", "Find by ref, board point (at), rectangle (in), or search resolved names and metadata by query. For direct code export consumers use design_references.", p.find)
-	register(s, "design_tokens", "Export public Elyx tokens only, excluding CSS variables. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
+	register(s, "design_tokens", "Export public Elyx tokens only, excluding CSS variables and private bindings. Optionally filter by qualified name, e.g. colors.accent.", p.tokens)
 	register(s, "design_diagnostics", "Check Elyx diagnostics only. Render to inspect renderer warnings. Importers are candidate files only.", p.diagnostics)
-	register(s, "design_references", "Use project-relative file#export for code. Trace exact addresses including rendered_by (direct React export), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Check coverage before partial. CSS variable use and transitive React dependencies are unsupported even when partial is false. A CSS address can still match an explicit link.", p.references)
-	mcp.AddTool(s, tool("design_render", "Render a PNG. Warnings cover the file. Check effective context. Output/layout ratios cannot verify scale. Base is a preview only: React/CSS may use working files. Verify revisions with separate trusted checkouts."), p.render)
+	register(s, "design_references", "Use project-relative file#export for code. Trace exact addresses including rendered_by (direct React export), implemented_by (meta.code) and references_document. Supply documentKeys for project metadata. Check coverage before partial. Token variant dependencies, CSS variable use and transitive React dependencies are unsupported even when partial is false. A CSS address can still match an explicit link.", p.references)
+	mcp.AddTool(s, tool("design_render", "Render a PNG. Warnings cover the file. Check partial, contextAssessment and sizeLimitReached. Output/layout ratios cannot verify scale. Base is a preview only: React/CSS may use working files. Verify revisions with separate trusted checkouts."), p.render)
 	return s
 }
 

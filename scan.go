@@ -50,7 +50,7 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 			return nil, errors.New("query cannot use spatial or override flags")
 		}
 		q := strings.ToLower(in.Query)
-		return p.scan(ctx, in.scope, func(n object, emit func(object)) {
+		result, err := p.scan(ctx, in.scope, func(n object, emit func(object)) {
 			name, _ := n["name"].(string)
 			meta, _ := n["meta"].(object)
 			match := strings.Contains(strings.ToLower(name), q)
@@ -61,6 +61,15 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 				emit(object{"name": name, "meta": meta})
 			}
 		})
+		if err != nil {
+			return nil, err
+		}
+		result["coverage"] = object{
+			"fields":        []string{"name", "meta"},
+			"codeConsumers": "unsupported",
+			"consumerTool":  "design_references",
+		}
+		return result, nil
 	}
 	a, e := p.args("find", selection{in.Path, in.Ref, in.Override, in.Context})
 	if e != nil {
@@ -78,6 +87,10 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 	d, e := p.json(ctx, a...)
 	if e != nil {
 		return nil, e
+	}
+	reported, _ := d["contexts"].(object)
+	if len(in.Context) > 0 || len(reported) > 0 {
+		d["contextAssessment"] = assessContext(in.Context, reported)
 	}
 	limit, e := in.bound()
 	if e != nil {
@@ -97,6 +110,34 @@ type referenceInput struct {
 	scope
 	Address   string `json:"address" jsonschema:"Exact design address, direct React export or metadata destination. CSS addresses match literal links only."`
 	Direction string `json:"direction,omitempty" jsonschema:"incoming (default) or outgoing"`
+}
+
+// Other string keys are suggestions, not assumed document links. Keep a
+// deterministic sample across boards even though metadata is unordered.
+type metadataSample struct {
+	observed map[string]bool
+	others   []string
+	more     bool
+}
+
+func (m *metadataSample) inspect(meta object, keys []string) {
+	for key, raw := range meta {
+		if slices.Contains(keys, key) {
+			m.observed[key] = true
+			continue
+		}
+		value, _ := raw.(string)
+		if key == "code" || strings.TrimSpace(value) == "" {
+			continue
+		}
+		if i, found := slices.BinarySearch(m.others, key); !found {
+			m.others = slices.Insert(m.others, i, key)
+			if len(m.others) > 20 {
+				m.others = m.others[:20]
+				m.more = true
+			}
+		}
+	}
 }
 
 func (p project) references(ctx context.Context, in referenceInput) (object, error) {
@@ -121,6 +162,12 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			return nil, errors.New("at most 16 additional document keys")
 		}
 	}
+	containmentOnly := in.Direction == "incoming" && in.Override != nil
+	if containmentOnly {
+		keys = []string{}
+	}
+	sample := metadataSample{observed: map[string]bool{}, others: []string{}}
+	sourceObserved := false
 	var metadataIssues []object
 	moreIssues := false
 	result, err := p.scan(ctx, in.scope, func(n object, emit func(object)) {
@@ -128,6 +175,7 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		if in.Direction == "outgoing" && (src != in.Address || !in.matchesOverride(n)) {
 			return
 		}
+		sourceObserved = true
 		edge := func(kind, dst string) {
 			if dst != "" && (in.Direction == "outgoing" || (in.Override == nil && dst == in.Address)) {
 				emit(object{"relation": kind, "destination": dst})
@@ -141,6 +189,9 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			}
 		}
 		meta, _ := n["meta"].(object)
+		if !containmentOnly {
+			sample.inspect(meta, keys)
+		}
 		if component, ok := n["code"].(object); ok {
 			file, _ := component["file"].(string)
 			export, _ := component["export"].(string)
@@ -152,7 +203,7 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		// only when this query can inspect it, including non-string values.
 		value := func(key string) string {
 			raw, exists := meta[key]
-			if !exists || (in.Direction == "incoming" && in.Override != nil) {
+			if !exists || containmentOnly {
 				return ""
 			}
 			v, _ := raw.(string)
@@ -209,9 +260,8 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	// Report what the query could discover independently of the rows found.
 	// An address suffix cannot establish which relationship the caller meant.
 	relations := []string{"contains", "instance_of", "uses_token", "rendered_by", "implemented_by", "references_document"}
-	if in.Direction == "incoming" && in.Override != nil {
+	if containmentOnly {
 		relations = []string{"contains"}
-		keys = []string{}
 	}
 	if len(metadataIssues) > 0 {
 		result["metadataIssues"] = metadataIssues
@@ -220,17 +270,35 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	}
 	// A literal document destination can be a path alone. Do not rewrite it
 	// or guess the intended relationship from its suffix.
-	if !symbolAddress(in.Address) {
-		result["addressHint"] = "Exact literal lookup. Use project-relative file#symbol for code and design identities. File-only document links can still match."
+	empty := len(result["results"].([]object)) == 0
+	if !symbolAddress(in.Address) || empty {
+		result["addressHint"] = "Check the exact project-relative file#symbol including case. Document links match literally, including fragments. CSS variable use is unsupported."
 	}
-	result["coverage"] = object{
+	unobserved := []string{}
+	for _, key := range keys {
+		if key != "document" && !sample.observed[key] {
+			unobserved = append(unobserved, key)
+		}
+	}
+	if len(unobserved) > 0 || (empty && len(sample.others) > 0) {
+		result["documentKeyHint"] = "Check coverage.unobservedDocumentKeys and coverage.otherMetadataKeys. Pass exact top-level documentKeys to search additional metadata."
+	}
+	coverage := object{
 		"addressMatching":             "exact",
 		"destinationsVerified":        false,
 		"relations":                   relations,
 		"documentKeys":                keys,
+		"unobservedDocumentKeys":      unobserved,
+		"otherMetadataKeys":           sample.others,
+		"otherMetadataKeysTruncated":  sample.more,
+		"tokenVariantDependencies":    "unsupported",
 		"cssVariableDependencies":     "unsupported",
 		"transitiveReactDependencies": "unsupported",
 	}
+	if in.Direction == "outgoing" {
+		coverage["sourceObserved"] = sourceObserved
+	}
+	result["coverage"] = coverage
 	return result, nil
 }
 
@@ -288,40 +356,82 @@ func (s scope) bound() (int, error) {
 
 const maxFiles = 200
 
+type inventory struct {
+	files               []string
+	capped              bool
+	exclusions          []object
+	exclusionsTruncated bool
+	interruptedPath     string
+}
+
+func exclusionReason(d fs.DirEntry) string {
+	switch {
+	case d.Type()&fs.ModeSymlink != 0:
+		return "symlink"
+	case d.IsDir() && strings.HasPrefix(d.Name(), "."):
+		return "hidden-directory"
+	case d.IsDir() && (d.Name() == "node_modules" || d.Name() == "elyx_deps"):
+		return d.Name()
+	}
+	return ""
+}
+
 // Pass the same inventory to diagnostics and tree expansion. Project
 // inclusion rules can otherwise hide an imported file from diagnostics.
-func (p project) inventory(ctx context.Context) ([]string, bool, error) {
-	var files []string
-	truncated := false
+func (p project) inventory(ctx context.Context) (inventory, error) {
+	inv := inventory{exclusions: []object{}}
 	err := filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if ctx.Err() != nil {
+			inv.interruptedPath = p.relative(path)
 			return ctx.Err()
 		}
-		if d.IsDir() && path != p.root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "elyx_deps") {
-			return fs.SkipDir
+		if reason := exclusionReason(d); path != p.root && reason != "" {
+			if len(inv.exclusions) < 20 {
+				inv.exclusions = append(inv.exclusions, object{"path": p.relative(path), "reason": reason})
+			} else {
+				inv.exclusionsTruncated = true
+			}
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if d.Type().IsRegular() && filepath.Ext(path) == ".elyx" {
 			rel, err := filepath.Rel(p.root, path)
 			if err != nil {
 				return err
 			}
-			if len(files) == maxFiles {
-				truncated = true
+			if len(inv.files) == maxFiles {
+				inv.capped = true
 				return fs.SkipAll
 			}
-			files = append(files, rel)
+			inv.files = append(inv.files, rel)
 		}
 		return nil
 	})
 
-	return files, truncated, err
+	return inv, err
+}
+
+// The CLI puts parse locations after the absolute file name. Keep the tail
+// even when a deeply nested project-relative path exceeds the sample limit.
+func (p project) failureMessage(err error) string {
+	msg := strings.ReplaceAll(err.Error(), p.root+string(filepath.Separator), "")
+	runes := []rune(msg)
+	if len(runes) > 256 {
+		return string(runes[:64]) + "…" + string(runes[len(runes)-191:])
+	}
+	return msg
 }
 
 // Rebuild only for this query. Keep incomplete answers distinguishable from empty ones.
 func (p project) scan(ctx context.Context, s scope, match func(object, func(object))) (object, error) {
+	if err := validateAxes(s.Context); err != nil {
+		return nil, err
+	}
 	limit, e := s.bound()
 	if e != nil {
 		return nil, e
@@ -329,7 +439,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	rows := []object{}
 	failures := []string{}
 	failureDetails := []object{}
-	scanned := 0
+	scannedPaths := []string{}
 	var warnings []object
 	warningsTruncated := false
 	truncated := false
@@ -337,7 +447,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		scanned++
+		scannedPaths = append(scannedPaths, path)
 		d, err := p.tree(ctx, treeInput{selection: selection{Path: path, Context: s.Context}, Depth: "full"})
 		if err != nil {
 			if s.Path != "" || ctx.Err() != nil {
@@ -352,7 +462,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 			} else {
 				// Bound diagnostic text independently of the number of files.
 				if len(failureDetails) < 8 {
-					detail["message"] = fmt.Sprintf("%.256s", err.Error())
+					detail["message"] = p.failureMessage(err)
 				}
 			}
 			failureDetails = append(failureDetails, detail)
@@ -366,7 +476,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 			}
 		}
 		walk(d["tree"].(object), func(n object) {
-			if truncated || p.address(n) == "" {
+			if truncated || ctx.Err() != nil || p.address(n) == "" {
 				return
 			}
 			match(n, func(row object) {
@@ -381,44 +491,78 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 				rows = append(rows, row)
 			})
 		})
-		return nil
+		return ctx.Err()
 	}
-	files, capped, err := p.inventory(ctx)
-	if err != nil {
-		return nil, err
-	}
-	boards := files
+	inv, err := p.inventory(ctx)
+	stage, path := "inventory", inv.interruptedPath
+	boards := inv.files
 	if s.Path != "" {
 		boards = []string{s.Path}
+		if !slices.Contains(inv.files, s.Path) {
+			if len(inv.files) == maxFiles {
+				inv.files = inv.files[:maxFiles-1]
+				inv.capped = true
+			}
+			inv.files = append(inv.files, s.Path)
+		}
 	}
 	for _, file := range boards {
-		if err := inspect(file); err != nil {
-			return nil, err
-		}
-		if truncated {
+		if err != nil || truncated {
 			break
 		}
+		stage, path = "tree", file
+		err = inspect(file)
 	}
-	if s.Path != "" && !slices.Contains(files, s.Path) {
-		if len(files) == maxFiles {
-			files = files[:maxFiles-1]
-			capped = true
+	issues := []resolutionIssue{}
+	if err == nil {
+		// Diagnostics covers the whole inventory, even for a scoped scan.
+		stage, path = "diagnostics", ""
+		issues, err = p.resolutionIssues(ctx, s.Path, inv.files)
+		if err == nil {
+			err = ctx.Err()
 		}
-		files = append(files, s.Path)
 	}
-	issues := p.resolutionIssues(ctx, s.Path, files)
-	if capped {
-		issues = append(issues, resolutionIssue{Code: "inventory-limit"})
-	}
-	truncated = truncated || (capped && s.Path == "")
-	if err := ctx.Err(); err != nil {
+	// Preserve evidence only on our own request deadline. A caller's
+	// cancellation or deadline and a failed explicit board remain errors.
+	if err != nil && !(errors.Is(context.Cause(ctx), errRequestDeadline) && errors.Is(err, context.DeadlineExceeded)) {
 		return nil, err
 	}
+	if inv.capped {
+		issues = append(issues, resolutionIssue{Code: "inventory-limit"})
+	}
+	truncated = truncated || (inv.capped && s.Path == "")
 	result := object{
-		"inventoryScope": object{"gitignoreApplied": false, "path": s.Path, "maxFiles": maxFiles},
-		"failureDetails": failureDetails,
-		"results":        rows, "scanned": scanned, "failed": failures, "truncated": truncated,
-		"resolutionIssues": issues, "partial": truncated || len(failures) > 0 || len(issues) > 0,
+		"inventoryScope": object{
+			"gitignoreApplied":    false,
+			"path":                s.Path,
+			"maxFiles":            maxFiles,
+			"scannedPaths":        scannedPaths,
+			"exclusionRules":      []string{"hidden-directory", "node_modules", "elyx_deps", "symlink"},
+			"exclusions":          inv.exclusions,
+			"exclusionsTruncated": inv.exclusionsTruncated,
+		},
+		"failureDetails":   failureDetails,
+		"results":          rows,
+		"scanned":          len(scannedPaths),
+		"failed":           failures,
+		"truncated":        truncated,
+		"resolutionIssues": issues,
+		"partial":          err != nil || truncated || len(failures) > 0 || len(issues) > 0,
+	}
+	if err != nil {
+		stop := object{"reason": "request-deadline", "stage": stage}
+		if path != "" {
+			stop["path"] = path
+		}
+		var ce *commandError
+		if errors.As(err, &ce) {
+			stop["phase"] = ce.phase
+		}
+		result["interruption"] = stop
+	}
+	if len(s.Context) > 0 {
+		result["requestedContext"] = s.Context
+		result["contextScope"] = "Row contexts are CLI reports only. Effects on rendered pixels are unverified."
 	}
 	if len(warnings) > 0 {
 		result["treeWarnings"] = warnings

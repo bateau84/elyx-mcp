@@ -25,6 +25,8 @@ The reviewer supplies the intended board or project, context and subject. The se
 - Disclose clipped stderr and the size of each returned PNG. A successful image may still omit unsupported styling.
 - A Git preview cannot certify that external code and CSS came from the requested revision. Equality of preview bytes alone leaves application impact unresolved.
 
+- A scan reports attempted paths, exclusion rules and bounded samples of skipped locations. Only claim completeness within that inventory. A variant may change the selected colour without changing the directly referenced token.
+- On an internal scan deadline, keep collected rows and identify the interrupted step. Preserve caller cancellation.
 - A scan reports whether Git ignore rules applied. Preserve exact addresses and disclose malformed metadata separately from verified destinations.
 - Label file-wide warnings and preserve requested scale separately from the measured image dimensions. Overflow can enlarge the painted region. An output-to-layout ratio alone cannot establish scale.
 

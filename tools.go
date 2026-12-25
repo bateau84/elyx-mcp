@@ -22,7 +22,19 @@ type selection struct {
 	Context  map[string]string `json:"context,omitempty"`
 }
 
+func validateAxes(axes map[string]string) error {
+	for k := range axes {
+		if strings.TrimSpace(k) == "" || strings.Contains(k, "=") {
+			return errors.New("expected a nonblank context axis without '='")
+		}
+	}
+	return nil
+}
+
 func (p project) args(cmd string, s selection) ([]string, error) {
+	if err := validateAxes(s.Context); err != nil {
+		return nil, err
+	}
 	if err := p.file(s.Path); err != nil {
 		return nil, err
 	}
@@ -80,6 +92,10 @@ func (p project) tree(ctx context.Context, in treeInput) (object, error) {
 	if e != nil {
 		return nil, e
 	}
+	reported, _ := d["contexts"].(object)
+	if len(in.Context) > 0 || len(reported) > 0 {
+		d["contextAssessment"] = assessContext(in.Context, reported)
+	}
 	node, _ := d["tree"].(object)
 	if node == nil {
 		return nil, errors.New("missing resolved tree")
@@ -113,6 +129,7 @@ func (p project) tokens(ctx context.Context, in tokenInput) (object, error) {
 	if e != nil {
 		return nil, e
 	}
+	d["coverage"] = object{"scope": "public-exports", "cssVariables": "unsupported", "privateTokens": "unsupported"}
 	if in.Name != "" {
 		matches := []any{}
 		ts, _ := d["tokens"].([]any)
@@ -164,7 +181,7 @@ func (p project) diagnostics(ctx context.Context, in diagnosticInput) (object, e
 type renderInput struct {
 	selection
 	Scale   *int   `json:"scale,omitempty" jsonschema:"Requested pixels per document unit (integer 1 to 4, default 1). maxSize can reduce this."`
-	MaxSize int    `json:"maxSize,omitempty" jsonschema:"PNG long side limit in pixels. Default 1024, maximum 2048."`
+	MaxSize *int   `json:"maxSize,omitempty" jsonschema:"PNG long side limit in pixels. Default 1024, maximum 2048."`
 	Base    string `json:"base,omitempty" jsonschema:"Elyx Git preview only. External dependencies are not revision isolated."`
 }
 
@@ -175,10 +192,11 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 	if e != nil {
 		return nil, nil, e
 	}
-	if in.MaxSize == 0 {
-		in.MaxSize = 1024
+	maxSize := 1024
+	if in.MaxSize != nil {
+		maxSize = *in.MaxSize
 	}
-	if in.MaxSize < 1 || in.MaxSize > 2048 {
+	if maxSize < 1 || maxSize > 2048 {
 		return nil, nil, errors.New("maxSize must be 1..2048")
 	}
 	scale := 1
@@ -188,7 +206,7 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 	if scale < 1 || scale > 4 {
 		return nil, nil, errors.New("scale must be 1..4")
 	}
-	a = append(a, "--scale="+strconv.Itoa(scale), "--max-size="+strconv.Itoa(in.MaxSize), "--no-annotations", "-o", "-")
+	a = append(a, "--scale="+strconv.Itoa(scale), "--max-size="+strconv.Itoa(maxSize), "--no-annotations", "-o", "-")
 	image := func(args []string) (*mcp.ImageContent, object, error) {
 		var warnings warningLog
 		b, err := p.capture(ctx, &warnings, args...)
@@ -200,6 +218,13 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 			return nil, nil, err
 		}
 		info := object{"warningScope": "file", "width": cfg.Width, "height": cfg.Height, "cliStderr": warnings.buf.String(), "stderrTruncated": warnings.truncated}
+		atLimit := max(cfg.Width, cfg.Height) >= maxSize
+		info["sizeLimitReached"] = atLimit
+		info["scaleVerified"] = false
+		info["scaleStatus"] = "unverified"
+		if atLimit {
+			info["scaleStatus"] = "possibly-reduced"
+		}
 		return &mcp.ImageContent{MIMEType: "image/png", Data: b}, info, nil
 	}
 	now, working, err := image(a)
@@ -210,28 +235,45 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 	if requested == nil {
 		requested = map[string]string{}
 	}
-	report := object{"maxSize": in.MaxSize, "requestedScale": scale, "requestedContext": requested, "working": working}
+	report := object{"partial": false, "layoutStatus": "not-requested", "maxSize": maxSize, "requestedScale": scale, "requestedContext": requested, "working": working}
+	var reported object
 	if in.Ref != "" {
-		// Layout size can differ from the painted bounds. Never borrow it for a Git preview.
+		// Keep the PNG even if the later layout read fails.
 		d, err := p.tree(ctx, treeInput{selection: in.selection, Fields: []string{"resolvedSize"}})
+		report["layoutStatus"] = "unavailable"
 		if err != nil {
 			working["layoutError"] = err.Error()
 		} else {
-			if effective, ok := d["contexts"].(object); ok {
-				working["effectiveContext"] = effective
+			reported, _ = d["contexts"].(object)
+			if reported != nil {
+				working["reportedContext"] = reported
+			}
+			if appearance, ok := appearanceOf(reported); ok {
+				working["effectiveContext"] = object{"appearance": appearance}
 			}
 			node, _ := d["tree"].(object)
 			size, _ := node["resolvedSize"].(object)
 			w, _ := size["width"].(float64)
 			h, _ := size["height"].(float64)
 			if w > 0 && h > 0 {
+				report["layoutStatus"] = "available"
 				working["resolvedSize"] = size
-				// Retain the legacy field for older callers. Paint may extend beyond layout.
+				working["layoutExceedsCap"] = max(w, h)*float64(scale) > float64(maxSize)
+				// Paint may extend beyond layout. Even equal ratios cannot certify scale.
 				ratios := object{"x": float64(working["width"].(int)) / w, "y": float64(working["height"].(int)) / h}
 				working["outputToLayoutRatio"] = ratios
 				working["pixelsPerLayoutUnit"] = ratios
-				working["scaleVerified"] = false
+			} else {
+				working["layoutError"] = "missing positive resolvedSize"
 			}
+		}
+		report["partial"] = report["layoutStatus"] == "unavailable"
+	}
+	if len(requested) > 0 || len(reported) > 0 {
+		assessment := assessContext(requested, reported)
+		report["contextAssessment"] = assessment
+		if assessment["status"] == "unverified" {
+			report["partial"] = true
 		}
 	}
 	result := &mcp.CallToolResult{}
@@ -245,7 +287,12 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 		report["comparisonScope"] = "Unverified Git preview then working image. React/CSS may use working files in both. Render separate trusted checkouts for revision evidence."
 		report["dependenciesVerified"] = false
 		report["revisionEquivalence"] = "unverified"
-		report["identicalPreviewBytes"] = bytes.Equal(before.Data, now.Data)
+		same := bytes.Equal(before.Data, now.Data)
+		report["identicalPreviewBytes"] = same
+		report["comparisonOutcome"] = "preview-bytes-differ"
+		if same {
+			report["comparisonOutcome"] = "inconclusive"
+		}
 		result.Content = append(result.Content, before)
 	}
 	result.Content = append(result.Content, now)
@@ -260,4 +307,42 @@ func (p project) render(ctx context.Context, _ *mcp.CallToolRequest, in renderIn
 		result.Content = append(result.Content, text)
 	}
 	return result, report, nil
+}
+
+// Elyx 1.0.2 validates the built-in appearance axis. It can echo arbitrary
+// user-defined keys, even misspellings, without a registered variant.
+func appearanceOf(reported object) (string, bool) {
+	value, _ := reported["appearance"].(string)
+	return value, value == "dark" || value == "light"
+}
+
+func assessContext(requested map[string]string, reported object) object {
+	appearance, known := appearanceOf(reported)
+	unknown := map[string]bool{}
+	for key := range requested {
+		if key != "appearance" || !known {
+			unknown[key] = true
+		}
+	}
+	for key := range reported {
+		if key != "appearance" || !known {
+			unknown[key] = true
+		}
+	}
+	status := "reported"
+	if wanted, ok := requested["appearance"]; ok && known && wanted != appearance {
+		status = "overridden"
+	}
+	result := object{"status": status}
+	if len(unknown) > 0 {
+		keys := make([]string, 0, len(unknown))
+		for key := range unknown {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		result["status"] = "unverified"
+		result["unverifiedAxes"] = keys
+		result["hint"] = "Check axis spelling and declarations. Compare with an unpinned control before inferring a visual effect."
+	}
+	return result
 }
