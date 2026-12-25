@@ -52,3 +52,4 @@ Start with the anchor for product intent. Read the requirements and obligations 
 - [React references, renderer warnings and revision evidence (QR-004)](architecture/qualification/qr-004-react.md)
 - [Reference coverage and unsupported dependencies (QR-005)](architecture/qualification/qr-005-reference-coverage.md)
 - [Render scope and scan diagnostics (QR-006)](architecture/qualification/qr-006-render-scope.md)
+- [Interpret incomplete render and search results (QR-007)](architecture/qualification/qr-007-evidence-outcomes.md)

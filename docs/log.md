@@ -4,6 +4,10 @@ type: Log
 
 # Update Log
 
+## 2026-12-25
+
+- Added [render and search outcome checks](architecture/qualification/qr-007-evidence-outcomes.md) from the second YuHaul qualification.
+
 ## 2026-12-23
 
 - Qualified [reference coverage](architecture/qualification/qr-005-reference-coverage.md) for unsupported dependencies and literal metadata addresses.

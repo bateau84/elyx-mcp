@@ -41,6 +41,10 @@ call on a clean scan and at most two further checks for a scoped scan.
 
 Read the CLI's native code export separately from authored metadata. Allow explicit top-level document keys so projects need no server-specific naming scheme. Leave CSS and transitive code ownership to the caller. Preserve bounded stderr even on successful renders. Read the selected working layout separately for pixel ratios. Avoid changing the checkout or installing dependencies to inspect Git history. The caller supplies independent trusted environments for a revision comparison.
 
+## Evidence boundaries
+
+Keep the CLI as the only interpreter. A custom context axis can originate in an imported variant, so a local text search cannot validate it. Recognise the built-in appearance and preserve other axes as unverified. A PNG and the subsequent layout read have independent outcomes. Keep a usable PNG if layout fails. A search that exhausts its own budget can likewise keep the rows already collected. An external cancellation still ends the request.
+
 ## Failure and trust boundaries
 
 The adapter rejects unsafe direct file paths and limits resource use. Elyx resolves imports and Git revisions with the process’s permissions. Use trusted projects. There is no sandbox, atomic multi-tool snapshot or exhaustive navigation graph. Preserve partial coverage at the point where a reviewer makes a claim.

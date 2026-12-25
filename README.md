@@ -72,7 +72,10 @@ and [regression cases](docs/architecture/qualification/qr-003-discovery.md).
 Two CLI calls can run concurrently. Each has 15 seconds after admission and
 8 MiB of stdout. The one-minute request deadline includes queueing.
 Inspect `failureDetails` alongside `failed`. Keep scratch boards outside the
-project. Git ignore rules do not exclude them from scans.
+project. Git ignore rules do not exclude them from scans. Read the attempted
+files and skipped locations in `inventoryScope`. When `interruption` reports
+a request deadline, preserve matches already found and narrow the next query.
+The MCP handshake identifies the running build when Go embeds its revision.
 
 ## Interpret a reference result
 
@@ -84,7 +87,11 @@ Read `coverage` on each successful `design_references` response. Check that
 `relations` includes the intended edge and `documentKeys` includes any required
 metadata key. Only then can an empty result with `partial: false` exclude a
 match within the selected boards and context. Preserve positive matches on
-partial scans. A tool error leaves the question open.
+partial scans. A tool error leaves the question open. Check unobserved keys
+and other metadata names before deciding a document has no links. The server
+tracks direct token identities. A contextual replacement can supply a colour
+without being listed as a direct dependency. Token export excludes private
+bindings and CSS variables.
 
 For example, `web/src/index.css#--orange` can match an explicit document link.
 Neither that link nor an empty response tells you which elements use the CSS
@@ -109,8 +116,15 @@ For a server rooted at `testdata/react` try these inputs.
 
 For a closer look, try `{"path":"screen.elyx","ref":"bar","scale":2,"maxSize":1024}`.
 The basic bar renders at 600 × 10. Raising the cap alone cannot enlarge it.
-Check the actual dimensions and compare `requestedContext` with
-`working.effectiveContext` when present. A pinned declaration can win.
+Check `working.sizeLimitReached` and actual dimensions. A 360 × 740 layout
+at 2× exceeds the default cap. Pass `maxSize: 1600` for a plain phone frame.
+Explicit zero is invalid. Check `partial` and `layoutStatus` before using the
+layout. Compare `requestedContext` with the built-in `appearance` in
+`working.effectiveContext`. A pinned declaration can win. A misspelling such
+as `appearence` can survive in `working.reportedContext`. Verify each
+`contextAssessment.unverifiedAxes` entry against a known visual control.
+Identical Git previews give an inconclusive comparison. See
+[the qualification](docs/architecture/qualification/qr-007-evidence-outcomes.md).
 Warnings can originate elsewhere in the file. Neither the absence of warnings
 nor preview equality establishes visual correctness. See the
 [qualification cases](docs/architecture/qualification/qr-006-render-scope.md).

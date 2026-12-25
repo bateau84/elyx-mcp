@@ -94,6 +94,9 @@ func TestReactPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := r.Content[2].(*mcp.ImageContent).Data
+	if report["identicalPreviewBytes"] == true && report["comparisonOutcome"] != "inconclusive" {
+		t.Fatal(report)
+	}
 	before := r.Content[1].(*mcp.ImageContent).Data
 	if bytes.Equal(initial, now) || report["revisionEquivalence"] != "unverified" || report["dependenciesVerified"] != false || report["identicalPreviewBytes"] != bytes.Equal(now, before) {
 		t.Fatal(report)

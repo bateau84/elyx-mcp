@@ -55,7 +55,7 @@ pinned = frame {width:20px,height:10px,fill:#221100}
 		t.Fatal(err)
 	}
 	r := renderEvidence(t, q, object{"path": "pinned.elyx", "ref": "pinned", "context": object{"appearance": "light"}})
-	if r["requestedContext"].(object)["appearance"] != "light" || r["working"].(object)["effectiveContext"].(object)["appearance"] != "dark" {
+	if r["contextAssessment"].(object)["status"] != "overridden" || r["requestedContext"].(object)["appearance"] != "light" || r["working"].(object)["effectiveContext"].(object)["appearance"] != "dark" {
 		t.Fatal(r)
 	}
 }

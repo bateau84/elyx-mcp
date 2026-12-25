@@ -156,8 +156,8 @@ func TestRestrictedProjectCoverage(t *testing.T) {
 func TestUnavailableDiagnostics(t *testing.T) {
 	p := fixture(t, "basic")
 	p.bin = filepath.Join(p.root, "missing-cli")
-	issues := p.resolutionIssues(t.Context(), "", []string{"screen.elyx"})
-	if len(issues) != 1 || issues[0].Code != "diagnostics-unavailable" {
+	issues, err := p.resolutionIssues(t.Context(), "", []string{"screen.elyx"})
+	if err != nil || len(issues) != 1 || issues[0].Code != "diagnostics-unavailable" {
 		t.Fatal(issues)
 	}
 }
