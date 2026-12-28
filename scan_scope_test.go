@@ -39,14 +39,14 @@ func TestScanExclusions(t *testing.T) {
 		object{"path": "elyx_deps", "reason": "elyx_deps"},
 		object{"path": "node_modules", "reason": "node_modules"},
 	}
-	if r["partial"] != false || len(r["results"].([]any)) != 0 ||
+	if scope["exclusionWarning"] == nil || r["partial"] != false || len(r["results"].([]any)) != 0 ||
 		!reflect.DeepEqual(scope["exclusions"], want) || scope["exclusionsTruncated"] != false ||
 		!reflect.DeepEqual(scope["scannedPaths"], []any{"controls.elyx", "other.elyx", "screen.elyx", "tokens.elyx"}) {
 		t.Fatal(r)
 	}
 	// An explicit regular board can be opened even when its parent was skipped.
 	r = q.data("references", object{"address": "private.md", "path": ".hidden/use.elyx"})
-	if len(r["results"].([]any)) != 1 || !reflect.DeepEqual(r["inventoryScope"].(object)["scannedPaths"], []any{".hidden/use.elyx"}) {
+	if r["inventoryScope"].(object)["exclusionWarning"] != nil || len(r["results"].([]any)) != 1 || !reflect.DeepEqual(r["inventoryScope"].(object)["scannedPaths"], []any{".hidden/use.elyx"}) {
 		t.Fatal(r)
 	}
 }
@@ -127,6 +127,18 @@ func TestTokenVariantEvidence(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	for _, tool := range []string{"references", "find"} {
+		args := object{"path": "variant.elyx", "context": object{"appearence": "dark"}}
+		if tool == "references" {
+			args["address"] = "colors.elyx#colors.surface"
+		} else {
+			args["query"] = "home"
+		}
+		res := q.data(tool, args)
+		if res["partial"] != true || len(res["results"].([]any)) != 1 || res["contextAssessment"].(object)["status"] != "unverified" {
+			t.Fatal(res)
+		}
+	}
 	r := q.data("find", object{"path": "variant.elyx", "ref": "home", "context": object{"appearence": "dark"}})
 	if r["contextAssessment"].(object)["status"] != "unverified" {
 		t.Fatal(r)
@@ -173,6 +185,9 @@ fi
 			r, err := p.references(ctx, referenceInput{Address: "guide.md", scope: scope{Path: tc.path}})
 			if err != nil || r["partial"] != true || len(r["results"].([]object)) != 1 || len(r["failed"].([]string)) != 0 {
 				t.Fatal(r, err)
+			}
+			if tc.stage == "tree" && !reflect.DeepEqual(r["inventoryScope"].(object)["unattemptedPaths"], []string{"screen.elyx", "tokens.elyx"}) {
+				t.Fatal(r)
 			}
 			stop := r["interruption"].(object)
 			path, _ := stop["path"].(string)
@@ -232,6 +247,42 @@ func TestInvalidContextBeforeScan(t *testing.T) {
 		d, err := p.find(t.Context(), findInput{scope: scope{Context: map[string]string{key: "dark"}}, Query: "foo"})
 		if err == nil || d != nil || !strings.Contains(err.Error(), "axis") {
 			t.Fatal(d, err)
+		}
+	}
+}
+
+func TestNoTreeContextEvidence(t *testing.T) {
+	p := project{root: t.TempDir(), bin: filepath.Join(t.TempDir(), "absent-cli"), slots: make(chan struct{}, 2)}
+	q := probe{t, session(t, p)}
+	for _, scope := range []string{"empty", "excluded", "failed"} {
+		switch scope {
+		case "excluded":
+			writeBoard(t, p, ".hidden/board.elyx", "hidden = frame {}")
+		case "failed":
+			writeBoard(t, p, "broken.elyx", "broken = frame {")
+		}
+		for _, tool := range []string{"find", "references"} {
+			args := object{"query": "widget"}
+			if tool == "references" {
+				args = object{"address": "src.ts#Widget"}
+			}
+			for _, axis := range []string{"", "appearance", "appearence"} {
+				if axis != "" {
+					args["context"] = object{axis: "dark"}
+				}
+				r := q.data(tool, args)
+				if axis == "" {
+					if r["contextAssessment"] != nil || r["partial"] != (scope == "failed") {
+						t.Errorf("%s/%s without context: %v", scope, tool, r)
+					}
+					continue
+				}
+				a, _ := r["contextAssessment"].(object)
+				if r["partial"] != true || a["status"] != "unverified" || a["board"] != nil ||
+					!reflect.DeepEqual(a["unverifiedAxes"], []any{axis}) {
+					t.Errorf("%s/%s/%s: %v", scope, tool, axis, r)
+				}
+			}
 		}
 	}
 }

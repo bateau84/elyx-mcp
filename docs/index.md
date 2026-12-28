@@ -53,3 +53,4 @@ Start with the anchor for product intent. Read the requirements and obligations 
 - [Reference coverage and unsupported dependencies (QR-005)](architecture/qualification/qr-005-reference-coverage.md)
 - [Render scope and scan diagnostics (QR-006)](architecture/qualification/qr-006-render-scope.md)
 - [Interpret incomplete render and search results (QR-007)](architecture/qualification/qr-007-evidence-outcomes.md)
+- [Qualify direct bindings and incomplete searches (QR-008)](architecture/qualification/qr-008-direct-bindings.md)

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 func walk(n object, visit func(object)) {
@@ -105,8 +107,9 @@ func (p project) find(ctx context.Context, in findInput) (object, error) {
 }
 
 type referenceInput struct {
-	DocumentKeys []string `json:"documentKeys,omitempty" jsonschema:"Additional top-level meta string keys for document addresses, e.g. spec and scenario. Includes document by default. Incoming queries with overridePath set (even empty) cover containment only and use no document keys."`
-	Override     *string  `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
+	AdditionalBindings []string `json:"additionalBindings,omitempty" jsonschema:"Up to 16 extra project-relative file#symbol identities for incoming uses_token and rendered_by. Check alias or re-export links in source first. Incompatible with overridePath."`
+	DocumentKeys       []string `json:"documentKeys,omitempty" jsonschema:"Additional top-level meta string keys for document addresses, e.g. spec and scenario. Includes document by default. Incoming queries with overridePath set (even empty) cover containment only and use no document keys."`
+	Override           *string  `json:"overridePath,omitempty" jsonschema:"Exact outgoing source or incoming containment child. Empty selects the root. Omit to group uses."`
 	scope
 	Address   string `json:"address" jsonschema:"Exact design address, direct React export or metadata destination. CSS addresses match literal links only."`
 	Direction string `json:"direction,omitempty" jsonschema:"incoming (default) or outgoing"`
@@ -140,6 +143,30 @@ func (m *metadataSample) inspect(meta object, keys []string) {
 	}
 }
 
+// The caller can supply additional direct bindings after checking the source.
+// They do not establish an alias relationship or expand metadata matching.
+func (in referenceInput) extraBindings() ([]string, error) {
+	if len(in.AdditionalBindings) == 0 {
+		return nil, nil
+	}
+	if in.Direction != "incoming" || in.Override != nil || !symbolAddress(in.Address) {
+		return nil, errors.New("additionalBindings requires an incoming file#symbol without overridePath")
+	}
+	if len(in.AdditionalBindings) > 16 {
+		return nil, errors.New("at most 16 additionalBindings")
+	}
+	var extra []string
+	for _, address := range in.AdditionalBindings {
+		if !symbolAddress(address) {
+			return nil, errors.New("additionalBindings requires project-relative file#symbol addresses")
+		}
+		if address != in.Address && !slices.Contains(extra, address) {
+			extra = append(extra, address)
+		}
+	}
+	return extra, nil
+}
+
 func (p project) references(ctx context.Context, in referenceInput) (object, error) {
 	if strings.TrimSpace(in.Address) == "" {
 		return nil, errors.New("address required")
@@ -149,6 +176,10 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	}
 	if in.Direction != "incoming" && in.Direction != "outgoing" {
 		return nil, errors.New("unrecognized direction")
+	}
+	extra, err := in.extraBindings()
+	if err != nil {
+		return nil, err
 	}
 	keys := []string{"document"}
 	for _, key := range in.DocumentKeys {
@@ -168,6 +199,7 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	}
 	sample := metadataSample{observed: map[string]bool{}, others: []string{}}
 	sourceObserved := false
+	var caseVariant string
 	var metadataIssues []object
 	moreIssues := false
 	result, err := p.scan(ctx, in.scope, func(n object, emit func(object)) {
@@ -177,8 +209,13 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		}
 		sourceObserved = true
 		edge := func(kind, dst string) {
+			if in.Direction == "incoming" && in.Override == nil && caseVariant == "" && dst != in.Address && strings.EqualFold(dst, in.Address) {
+				caseVariant = dst
+			}
 			if dst != "" && (in.Direction == "outgoing" || (in.Override == nil && dst == in.Address)) {
 				emit(object{"relation": kind, "destination": dst})
+			} else if (kind == "uses_token" || kind == "rendered_by") && slices.Contains(extra, dst) {
+				emit(object{"relation": kind, "destination": dst, "additionalBinding": true})
 			}
 		}
 		if inst, ok := n["instanceOf"].(object); ok {
@@ -270,9 +307,16 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	}
 	// A literal document destination can be a path alone. Do not rewrite it
 	// or guess the intended relationship from its suffix.
-	empty := len(result["results"].([]object)) == 0
-	if !symbolAddress(in.Address) || empty {
-		result["addressHint"] = "Check the exact project-relative file#symbol including case. Document links match literally, including fragments. CSS variable use is unsupported."
+	rows := result["results"].([]object)
+	primaryMatched := slices.ContainsFunc(rows, func(row object) bool { return row["additionalBinding"] != true })
+	form := "file#symbol"
+	if !symbolAddress(in.Address) {
+		form = "literal"
+		if !primaryMatched {
+			result["addressHint"] = "For a symbol use project-relative file#symbol. Document links match literally, including fragments."
+		}
+	} else if in.Direction == "outgoing" && !sourceObserved {
+		result["addressHint"] = "Source not observed. Check the board, override path, exact case and scan coverage."
 	}
 	unobserved := []string{}
 	for _, key := range keys {
@@ -280,11 +324,15 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 			unobserved = append(unobserved, key)
 		}
 	}
-	if len(unobserved) > 0 || (empty && len(sample.others) > 0) {
+	if len(unobserved) > 0 || (!primaryMatched && len(sample.others) > 0) {
 		result["documentKeyHint"] = "Check coverage.unobservedDocumentKeys and coverage.otherMetadataKeys. Pass exact top-level documentKeys to search additional metadata."
 	}
 	coverage := object{
 		"addressMatching":             "exact",
+		"addressForm":                 form,
+		"primaryMatched":              primaryMatched,
+		"tokenAliasDependencies":      "unsupported",
+		"reactReExportDependencies":   "unsupported",
 		"destinationsVerified":        false,
 		"relations":                   relations,
 		"documentKeys":                keys,
@@ -295,6 +343,18 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 		"cssVariableDependencies":     "unsupported",
 		"transitiveReactDependencies": "unsupported",
 	}
+	if !primaryMatched && in.Direction == "incoming" && form == "file#symbol" && ctx.Err() == nil {
+		status := p.addressFile(in.Address)
+		coverage["addressFile"] = status
+		if caseVariant != "" {
+			coverage["caseVariant"] = caseVariant
+		} else if status == "missing" {
+			result["addressHint"] = "The file part of this address was not found under the project root. Check the folder and spelling."
+		}
+	}
+	if len(extra) > 0 {
+		coverage["additionalBindings"] = extra
+	}
 	if in.Direction == "outgoing" {
 		coverage["sourceObserved"] = sourceObserved
 	}
@@ -302,12 +362,34 @@ func (p project) references(ctx context.Context, in referenceInput) (object, err
 	return result, nil
 }
 
+// Check only the file part of an unmatched, well-formed incoming address.
+// A regular file says nothing about the requested symbol or fragment.
+func (p project) addressFile(address string) string {
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return "unverified"
+	}
+	defer root.Close()
+	info, err := root.Lstat(address[:strings.LastIndexByte(address, '#')])
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "missing"
+	case err == nil && info.Mode().IsRegular():
+		return "regular"
+	default:
+		return "unverified"
+	}
+}
+
 func symbolAddress(address string) bool {
 	i := strings.LastIndexByte(address, '#')
-	if i <= 0 || strings.TrimSpace(address[i+1:]) == "" {
+	if i <= 0 || strings.IndexFunc(address, unicode.IsControl) >= 0 {
 		return false
 	}
-	file := address[:i]
+	file, symbol := address[:i], address[i+1:]
+	if file == "." || strings.TrimSpace(file) != file || symbol == "" || strings.TrimSpace(symbol) != symbol {
+		return false
+	}
 	return filepath.IsLocal(file) && filepath.ToSlash(filepath.Clean(file)) == file && !strings.Contains(file, "\\") && !strings.Contains(file, ":")
 }
 
@@ -440,6 +522,8 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	failures := []string{}
 	failureDetails := []object{}
 	scannedPaths := []string{}
+	treeSucceeded := false
+	var contextWarning object
 	var warnings []object
 	warningsTruncated := false
 	truncated := false
@@ -467,6 +551,13 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 			}
 			failureDetails = append(failureDetails, detail)
 			return nil
+		}
+		treeSucceeded = true
+		// A board-level CLI echo cannot validate a custom or misspelled axis.
+		// Keep the first warning even when the board returns no matches.
+		if a, ok := d["contextAssessment"].(object); ok && a["status"] == "unverified" && contextWarning == nil {
+			contextWarning = a
+			contextWarning["board"] = path
 		}
 		if msg, ok := d["cliStderr"].(string); ok {
 			if len(warnings) < 8 {
@@ -548,6 +639,22 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 		"truncated":        truncated,
 		"resolutionIssues": issues,
 		"partial":          err != nil || truncated || len(failures) > 0 || len(issues) > 0,
+	}
+	inventoryScope := result["inventoryScope"].(object)
+	if len(boards) > len(scannedPaths) {
+		inventoryScope["unattemptedPaths"] = boards[len(scannedPaths):]
+	}
+	if s.Path == "" && len(inv.exclusions) > 0 {
+		inventoryScope["exclusionWarning"] = "Skipped locations may contain boards. Even partial:false covers only eligible files. Check exclusions before claiming workspace coverage."
+	}
+	// Without a successful tree there is no evidence for any requested
+	// axis. Keep the warning independent of a particular board.
+	if !treeSucceeded && len(s.Context) > 0 {
+		contextWarning = assessContext(s.Context, nil)
+	}
+	if contextWarning != nil {
+		result["contextAssessment"] = contextWarning
+		result["partial"] = true
 	}
 	if err != nil {
 		stop := object{"reason": "request-deadline", "stage": stage}

@@ -4,6 +4,10 @@ type: Log
 
 # Update Log
 
+## 2026-12-28
+
+- Added [direct binding and incomplete search checks](architecture/qualification/qr-008-direct-bindings.md) for the third YuHaul qualification. The review cases reject malformed alias and re-export addresses before a scan can report zero uses.
+
 ## 2026-12-25
 
 - Added [render and search outcome checks](architecture/qualification/qr-007-evidence-outcomes.md) from the second YuHaul qualification.

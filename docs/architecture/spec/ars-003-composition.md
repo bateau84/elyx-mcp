@@ -28,7 +28,7 @@ This is a consumer contract for the progress experiment. The caller launches the
 
 Discover the project relation names. A file-level OKF reference may identify a sheet only. Select a declaration separately and carry `code.props` and context. Join `rendered_by` and `implemented_by` independently. Resolve CSS values through their actual stylesheet and theme. Never substitute annotation tokens for production bindings.
 
-When joining reference results, first check `coverage` against the relationship and document keys the question needs. For older servers with no coverage object, verify support separately or leave negative claims unresolved. For supported edges check `partial` before concluding absence. Keep any verified direct matches when a different branch requires source inspection.
+When joining reference results, first check `coverage` against the relationship and document keys the question needs. For older servers with no coverage object, verify support separately or leave negative claims unresolved. Check `inventoryScope` and `partial` before excluding a supported direct edge. For known aliases and re-exports, verify the intermediate declarations and match each row to its exact destination and relation. Verify each reverse leg independently, including its source, relationship and expected document. A title match alone cannot close the trace. Keep any verified direct matches when a different branch requires source inspection.
 
 ## Conformance and limits
 
