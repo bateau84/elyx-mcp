@@ -82,7 +82,10 @@ The MCP handshake identifies the running build when Go embeds its revision.
 Use `design_references` for direct React consumers. Convert an in-root absolute
 `code.file` to the exact project-relative path and append `#Export`.
 `design_find` searches names and metadata. It cannot establish consumer coverage.
-Inspect `addressHint` and `metadataIssues` before interpreting an empty result.
+For empty results check `addressHint`, `coverage.caseVariant`,
+`coverage.addressFile` and `metadataIssues`. A regular file can still lack
+the requested symbol. Check `inventoryScope.exclusionWarning` and
+`inventoryScope.unattemptedPaths` for places the search did not reach.
 Read `coverage` on each successful `design_references` response. Check that
 `relations` includes the intended edge and `documentKeys` includes any required
 metadata key. Only then can an empty result with `partial: false` exclude a
@@ -92,6 +95,22 @@ and other metadata names before deciding a document has no links. The server
 tracks direct token identities. A contextual replacement can supply a colour
 without being listed as a direct dependency. Token export excludes private
 bindings and CSS variables.
+
+**Aliases and re-exports.** Check the source for indirect paths even if the
+query found a direct user. Elyx reports a button's binding to `brand.main`
+but cannot tell which base token supplied that alias. To search both direct
+addresses after checking that link, use one incoming query.
+
+```json
+{"address":"base.elyx#colors.accent","additionalBindings":["brand.elyx#brand.main"]}
+```
+
+For a React re-export the equivalent input is
+`{"address":"Preview.tsx#Preview","additionalBindings":["index.ts#Widget"]}`.
+The extra rows have `additionalBinding: true` and keep their real destination.
+`coverage.primaryMatched` indicates whether the response has a row for the
+primary address. Neither a matching colour nor a matching export name proves
+a dependency. See [the direct binding checks](docs/architecture/qualification/qr-008-direct-bindings.md).
 
 For example, `web/src/index.css#--orange` can match an explicit document link.
 Neither that link nor an empty response tells you which elements use the CSS
@@ -116,7 +135,9 @@ For a server rooted at `testdata/react` try these inputs.
 
 For a closer look, try `{"path":"screen.elyx","ref":"bar","scale":2,"maxSize":1024}`.
 The basic bar renders at 600 × 10. Raising the cap alone cannot enlarge it.
-Check `working.sizeLimitReached` and actual dimensions. A 360 × 740 layout
+Check `working.sizeLimitReached` and actual dimensions. Both an exact fit and
+a reduced image can reach the cap. Shadows can shrink the output even with
+`working.layoutExceedsCap: false`. A 360 × 740 layout
 at 2× exceeds the default cap. Pass `maxSize: 1600` for a plain phone frame.
 Explicit zero is invalid. Check `partial` and `layoutStatus` before using the
 layout. Compare `requestedContext` with the built-in `appearance` in

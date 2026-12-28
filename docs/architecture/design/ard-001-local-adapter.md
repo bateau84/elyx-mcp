@@ -37,6 +37,16 @@ When a scoped query needs to rule out unrelated findings, check the project
 scope and ask Elyx for transitive importers in one batch. This adds one CLI
 call on a clean scan and at most two further checks for a scoped scan.
 
+## Indirect uses
+
+Elyx supplies the direct token address and the React export named by the frame.
+An exported colour can lose its alias expression during resolution. A re-export
+can rename the component. Inferring either link from the resolved value or
+symbol would conflate unrelated uses. The caller checks declarations in the
+same checkout and can send additional exact bindings for one bounded scan.
+The adapter preserves those direct destinations and leaves ownership of the
+intermediate relationship with the caller.
+
 ## React evidence
 
 Read the CLI's native code export separately from authored metadata. Allow explicit top-level document keys so projects need no server-specific naming scheme. Leave CSS and transitive code ownership to the caller. Preserve bounded stderr even on successful renders. Read the selected working layout separately for pixel ratios. Avoid changing the checkout or installing dependencies to inspect Git history. The caller supplies independent trusted environments for a revision comparison.

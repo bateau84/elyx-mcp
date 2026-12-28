@@ -57,13 +57,31 @@ Search and reference responses retain tree stderr for up to eight boards in `tre
 
 The adapter does not resolve metadata links against peer systems. Importers can include boards that never use the selected token.
 
+## Known aliases and re-exports
+
+An incoming query without `overridePath` can pass up to 16
+`additionalBindings`. With this option the primary and extra addresses must
+all have project-relative `file#symbol` form. Remove repeats and the primary
+address from the extras. Echo the effective list as `coverage.additionalBindings`
+when nonempty. Extra addresses match only `uses_token` and `rendered_by`.
+These rows retain their actual `destination` and add `additionalBinding: true`.
+All rows share the same order, limit, contexts, scan and request deadline.
+
+The caller establishes each alias or re-export from source. A claim about a base
+token cannot rely on a matching colour. An export name cannot establish that an
+index module re-exports the implementation. See QR-008.
+
 ## Relationship coverage
 
-Every successful `design_references` result includes a `coverage` object. A default incoming query with no other observed keys includes these fields.
+Every successful `design_references` result includes a `coverage` object. An incoming query with one direct binding and no other observed keys includes these fields.
 
 ```json
 {
   "addressMatching": "exact",
+  "addressForm": "file#symbol",
+  "primaryMatched": true,
+  "tokenAliasDependencies": "unsupported",
+  "reactReExportDependencies": "unsupported",
   "destinationsVerified": false,
   "relations": ["contains", "instance_of", "uses_token", "rendered_by", "implemented_by", "references_document"],
   "documentKeys": ["document"],
@@ -80,13 +98,28 @@ Every successful `design_references` result includes a `coverage` object. A defa
 
 A token binding keeps its direct identity even when a contextual variant supplies the resolved value. A reverse search for the replacement token can therefore be empty. The unsupported capabilities remain unsupported on both complete and partial scans. The caller selects the relevant capability based on the question. File extensions cannot identify the intended relationship. A literal `meta.spec` pointing to `web/src/index.css#--orange` remains discoverable with `documentKeys: ["spec"]`. It says nothing about CSS consumers.
 
-On empty results check `addressHint` for exact path, case and fragment matching. Outgoing references report whether the selected source was observed. The server reports unobserved additional document keys and up to 20 other string metadata keys encountered, without treating those as links. A key hint invites a retry. A misspelling and a genuinely absent key can look alike. Query-mode find lists its searched fields and directs code consumer questions to `design_references`. Row contexts reflect CLI reports only.
+`addressForm` describes the shape of the address, either `file#symbol` or
+`literal`. `primaryMatched` means a returned row matches the main address in
+the requested direction. Check the row's relation. A partial response may
+omit other hits. Outgoing `sourceObserved` distinguishes a selected source with
+no edges from an unseen source.
+
+On an incoming query without a primary hit, `caseVariant` can suggest the first
+observed case-only alternative among component, code or token destinations.
+This suggestion supplies no result row. For an unmatched incoming
+`file#symbol` query with time remaining, `addressFile` checks the path within
+the project. It reports `missing`, `regular` or `unverified` for other outcomes
+such as unreadable paths or a symlink at the file itself. A regular file with
+a missing symbol and one with an unused symbol still look alike. Verify
+declarations separately.
+
+The server reports unobserved additional document keys and up to 20 other string metadata keys encountered, without treating those as links. A key hint invites a retry. A misspelling and a genuinely absent key can look alike. Query-mode find lists its searched fields and directs code consumer questions to `design_references`. Row contexts reflect CLI reports only.
 
 ## Limits and failures
 
 Scan regular `.elyx` files, skipping symlinks, hidden directories, `node_modules` and `elyx_deps`. Inspect at most 200 files. Omitted or zero `limit` selects 50 rows. Explicit nonzero values must be 1–500.
 
-Return `results`, attempted file count `scanned`, failed paths `failed`, and `truncated` for omitted matches or files. `partial` is true for truncation, a failed path or any `resolutionIssues` entry. Outside the internal scan deadline, failure of an explicitly selected board or a traversal error fails the request. A successful scan covers only supported edges in the requested context.
+Return `results`, attempted file count `scanned`, failed paths `failed`, and `truncated` for omitted matches or files. `partial` is true for truncation, a failed path or any `resolutionIssues` entry. An unverified context axis also makes a scan partial. Preserve any rows and attach the first such `contextAssessment` with its board, including on empty results. Outside the internal scan deadline, failure of an explicitly selected board or a traversal error fails the request. A successful scan covers only supported edges in the requested context.
 
 ## Dependency coverage
 
@@ -109,11 +142,11 @@ extends beyond the inventory, supported relationships or current context.
 
 ## Scope and diagnostic evidence
 
-Both scans report `inventoryScope` with `path` (empty for all boards), `maxFiles` and `gitignoreApplied: false`. The scope lists `scannedPaths` attempted in order, `exclusionRules`, and up to 20 observed `exclusions` as paths and reasons, with `exclusionsTruncated` on overflow. A skipped directory identifies a boundary. Its contents are unknown. These exclusions define inventory scope independently of `partial`. Git-ignored files can still be imported. Keep experiments outside the scan root or use a specific board and acknowledge the narrower scope.
+Both scans report `inventoryScope` with `path` (empty for all boards), `maxFiles` and `gitignoreApplied: false`. The scope lists `scannedPaths` attempted in order, `exclusionRules`, and up to 20 observed `exclusions` as paths and reasons, with `exclusionsTruncated` on overflow. A skipped directory identifies a boundary. Its contents are unknown. A workspace scan with exclusions returns `exclusionWarning` even when `partial` is false. Exclusions define inventory scope. A direct board query selects one file even when its parent directory was skipped. No scan follows symlinks. When inspection stops early, `unattemptedPaths` lists known selected boards left untried within the inventory cap. An interrupted tree attempt appears in `scannedPaths` and `interruption`. Git-ignored files can still be imported. Keep experiments outside the scan root or use a specific board and acknowledge the narrower scope.
 
 Workspace tree failures preserve the `failed` paths and add one `failureDetails` entry per path. Timeout entries identify the phase. Other tree errors include up to 256 characters of untrusted diagnostic text for the first eight failures. Keep the start and end of long diagnostics so a trailing parse location survives. An internal request deadline returns collected rows with `partial: true` and `interruption` naming the stage (inventory, tree or diagnostics), path and phase when known. An interrupted attempt is distinct from a failed board. External cancellation and caller deadlines still terminate the call.
 
-For references, `addressHint` flags inputs unsuitable for project-relative file and symbol lookup. A file-only document address remains valid. Never rewrite a literal metadata edge or guess a basename. A non-string or empty selected metadata value, or a malformed code address, sets `partial` and adds a source, key and reason to `metadataIssues` (20 samples, then `metadataIssuesTruncated`). A nonempty malformed code string remains visible as declared. Incoming containment-only queries ignore metadata. No successful lookup verifies a file, symbol or anchor in another system.
+For references, `addressHint` flags unmatched literal inputs unsuitable for project-relative file and symbol lookup, or an unobserved outgoing source. A missing file without a case suggestion gets a path hint. An unused symbol in a regular file gets no format hint. A matching file-only document keeps its literal address without a hint. Never rewrite a literal metadata edge or guess a basename. A non-string or empty selected metadata value, or a malformed code address, sets `partial` and adds a source, key and reason to `metadataIssues` (20 samples, then `metadataIssuesTruncated`). A nonempty malformed code string remains visible as declared. Incoming containment-only queries ignore metadata. No successful lookup verifies a file, symbol or anchor in another system.
 
 ## Conformance
 

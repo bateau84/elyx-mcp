@@ -39,14 +39,14 @@ func TestScanExclusions(t *testing.T) {
 		object{"path": "elyx_deps", "reason": "elyx_deps"},
 		object{"path": "node_modules", "reason": "node_modules"},
 	}
-	if r["partial"] != false || len(r["results"].([]any)) != 0 ||
+	if scope["exclusionWarning"] == nil || r["partial"] != false || len(r["results"].([]any)) != 0 ||
 		!reflect.DeepEqual(scope["exclusions"], want) || scope["exclusionsTruncated"] != false ||
 		!reflect.DeepEqual(scope["scannedPaths"], []any{"controls.elyx", "other.elyx", "screen.elyx", "tokens.elyx"}) {
 		t.Fatal(r)
 	}
 	// An explicit regular board can be opened even when its parent was skipped.
 	r = q.data("references", object{"address": "private.md", "path": ".hidden/use.elyx"})
-	if len(r["results"].([]any)) != 1 || !reflect.DeepEqual(r["inventoryScope"].(object)["scannedPaths"], []any{".hidden/use.elyx"}) {
+	if r["inventoryScope"].(object)["exclusionWarning"] != nil || len(r["results"].([]any)) != 1 || !reflect.DeepEqual(r["inventoryScope"].(object)["scannedPaths"], []any{".hidden/use.elyx"}) {
 		t.Fatal(r)
 	}
 }
@@ -127,6 +127,18 @@ func TestTokenVariantEvidence(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	for _, tool := range []string{"references", "find"} {
+		args := object{"path": "variant.elyx", "context": object{"appearence": "dark"}}
+		if tool == "references" {
+			args["address"] = "colors.elyx#colors.surface"
+		} else {
+			args["query"] = "home"
+		}
+		res := q.data(tool, args)
+		if res["partial"] != true || len(res["results"].([]any)) != 1 || res["contextAssessment"].(object)["status"] != "unverified" {
+			t.Fatal(res)
+		}
+	}
 	r := q.data("find", object{"path": "variant.elyx", "ref": "home", "context": object{"appearence": "dark"}})
 	if r["contextAssessment"].(object)["status"] != "unverified" {
 		t.Fatal(r)
@@ -173,6 +185,9 @@ fi
 			r, err := p.references(ctx, referenceInput{Address: "guide.md", scope: scope{Path: tc.path}})
 			if err != nil || r["partial"] != true || len(r["results"].([]object)) != 1 || len(r["failed"].([]string)) != 0 {
 				t.Fatal(r, err)
+			}
+			if tc.stage == "tree" && !reflect.DeepEqual(r["inventoryScope"].(object)["unattemptedPaths"], []string{"screen.elyx", "tokens.elyx"}) {
+				t.Fatal(r)
 			}
 			stop := r["interruption"].(object)
 			path, _ := stop["path"].(string)

@@ -21,6 +21,7 @@ An agent must be able to trace a documented use to its resolved token and declar
 - Distinguish a directly rendered code export from an authored implementation link. Support project-selected document metadata without assuming a universal vocabulary.
 
 - A caller can distinguish an unsupported dependency question from a complete search with no direct links, even when both use the same address.
+- A reviewer can search known token aliases and React re-exports alongside a primary binding. Each match keeps its actual destination so the reviewer can check the intervening declaration separately.
 
 ## Verify
 
