@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 func walk(n object, visit func(object)) {
@@ -382,10 +383,13 @@ func (p project) addressFile(address string) string {
 
 func symbolAddress(address string) bool {
 	i := strings.LastIndexByte(address, '#')
-	if i <= 0 || strings.TrimSpace(address[i+1:]) == "" {
+	if i <= 0 || strings.IndexFunc(address, unicode.IsControl) >= 0 {
 		return false
 	}
-	file := address[:i]
+	file, symbol := address[:i], address[i+1:]
+	if file == "." || strings.TrimSpace(file) != file || symbol == "" || strings.TrimSpace(symbol) != symbol {
+		return false
+	}
 	return filepath.IsLocal(file) && filepath.ToSlash(filepath.Clean(file)) == file && !strings.Contains(file, "\\") && !strings.Contains(file, ":")
 }
 
@@ -518,6 +522,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	failures := []string{}
 	failureDetails := []object{}
 	scannedPaths := []string{}
+	treeSucceeded := false
 	var contextWarning object
 	var warnings []object
 	warningsTruncated := false
@@ -547,6 +552,7 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 			failureDetails = append(failureDetails, detail)
 			return nil
 		}
+		treeSucceeded = true
 		// A board-level CLI echo cannot validate a custom or misspelled axis.
 		// Keep the first warning even when the board returns no matches.
 		if a, ok := d["contextAssessment"].(object); ok && a["status"] == "unverified" && contextWarning == nil {
@@ -640,6 +646,11 @@ func (p project) scan(ctx context.Context, s scope, match func(object, func(obje
 	}
 	if s.Path == "" && len(inv.exclusions) > 0 {
 		inventoryScope["exclusionWarning"] = "Skipped locations may contain boards. Even partial:false covers only eligible files. Check exclusions before claiming workspace coverage."
+	}
+	// Without a successful tree there is no evidence for any requested
+	// axis. Keep the warning independent of a particular board.
+	if !treeSucceeded && len(s.Context) > 0 {
+		contextWarning = assessContext(s.Context, nil)
 	}
 	if contextWarning != nil {
 		result["contextAssessment"] = contextWarning

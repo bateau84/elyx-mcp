@@ -250,3 +250,39 @@ func TestInvalidContextBeforeScan(t *testing.T) {
 		}
 	}
 }
+
+func TestNoTreeContextEvidence(t *testing.T) {
+	p := project{root: t.TempDir(), bin: filepath.Join(t.TempDir(), "absent-cli"), slots: make(chan struct{}, 2)}
+	q := probe{t, session(t, p)}
+	for _, scope := range []string{"empty", "excluded", "failed"} {
+		switch scope {
+		case "excluded":
+			writeBoard(t, p, ".hidden/board.elyx", "hidden = frame {}")
+		case "failed":
+			writeBoard(t, p, "broken.elyx", "broken = frame {")
+		}
+		for _, tool := range []string{"find", "references"} {
+			args := object{"query": "widget"}
+			if tool == "references" {
+				args = object{"address": "src.ts#Widget"}
+			}
+			for _, axis := range []string{"", "appearance", "appearence"} {
+				if axis != "" {
+					args["context"] = object{axis: "dark"}
+				}
+				r := q.data(tool, args)
+				if axis == "" {
+					if r["contextAssessment"] != nil || r["partial"] != (scope == "failed") {
+						t.Errorf("%s/%s without context: %v", scope, tool, r)
+					}
+					continue
+				}
+				a, _ := r["contextAssessment"].(object)
+				if r["partial"] != true || a["status"] != "unverified" || a["board"] != nil ||
+					!reflect.DeepEqual(a["unverifiedAxes"], []any{axis}) {
+					t.Errorf("%s/%s/%s: %v", scope, tool, axis, r)
+				}
+			}
+		}
+	}
+}

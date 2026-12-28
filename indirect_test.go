@@ -74,10 +74,21 @@ later = frame : ui.Widget {width:640px, height:800px, props:{scenario:"later"}}`
 }
 
 func TestBindingInput(t *testing.T) {
+	if !symbolAddress("ui components/Preview.tsx#Preview") {
+		t.Fatal("spaces inside project paths must be preserved")
+	}
 	q := probe{t, session(t, fixture(t, "basic"))}
 	for _, overrides := range []object{
 		{"direction": "outgoing"}, {"overridePath": ""}, {"address": "doc.md"},
 		{"additionalBindings": []string{"./widget.ts#Widget"}},
+		{"address": ".#Widget"},
+		{"additionalBindings": []string{"index.ts#Widget", ".#Widget"}},
+		{"additionalBindings": []string{"index.ts#Widget "}},
+		{"additionalBindings": []string{"index.ts# Widget"}},
+		{"additionalBindings": []string{" index.ts#Widget"}},
+		{"additionalBindings": []string{"index.ts #Widget"}},
+		{"additionalBindings": []string{"index.ts#\x00"}},
+		{"additionalBindings": []string{"index\n.ts#Widget"}},
 		{"additionalBindings": strings.Fields("a#A b#B c#C d#D e#E f#F g#G h#H i#I j#J k#K l#L m#M n#N o#O p#P q#Q")},
 	} {
 		args := object{"address": "widget.ts#Widget", "additionalBindings": []string{"index.ts#Widget"}}
@@ -98,6 +109,8 @@ func TestAddressEvidence(t *testing.T) {
 		match, hint   bool
 	}{
 		{"./Preview.tsx#Preview", "literal", false, true},
+		{".#Preview", "literal", false, true},
+		{"Preview.tsx#Preview ", "literal", false, true},
 		{"Preview.tsx#Unused", "file#symbol", false, false},
 		{"wrong/Preview.tsx#Preview", "file#symbol", false, true},
 		{"preview.tsx#Preview", "file#symbol", false, false},

@@ -61,7 +61,9 @@ The adapter does not resolve metadata links against peer systems. Importers can 
 
 An incoming query without `overridePath` can pass up to 16
 `additionalBindings`. With this option the primary and extra addresses must
-all have project-relative `file#symbol` form. Remove repeats and the primary
+all have project-relative `file#symbol` form. Reject a dot in place of the
+file, control characters and leading or trailing whitespace in either part.
+Preserve spaces within names. Remove repeats and the primary
 address from the extras. Echo the effective list as `coverage.additionalBindings`
 when nonempty. Extra addresses match only `uses_token` and `rendered_by`.
 These rows retain their actual `destination` and add `additionalBinding: true`.
@@ -119,7 +121,7 @@ The server reports unobserved additional document keys and up to 20 other string
 
 Scan regular `.elyx` files, skipping symlinks, hidden directories, `node_modules` and `elyx_deps`. Inspect at most 200 files. Omitted or zero `limit` selects 50 rows. Explicit nonzero values must be 1–500.
 
-Return `results`, attempted file count `scanned`, failed paths `failed`, and `truncated` for omitted matches or files. `partial` is true for truncation, a failed path or any `resolutionIssues` entry. An unverified context axis also makes a scan partial. Preserve any rows and attach the first such `contextAssessment` with its board, including on empty results. Outside the internal scan deadline, failure of an explicitly selected board or a traversal error fails the request. A successful scan covers only supported edges in the requested context.
+Return `results`, attempted file count `scanned`, failed paths `failed`, and `truncated` for omitted matches or files. `partial` is true for truncation, a failed path or any `resolutionIssues` entry. An unverified context axis also makes a scan partial. Preserve any rows and attach the first such `contextAssessment` with its board, including on empty results. If no tree succeeds, mark any requested axes unverified and the scan partial. In that case the assessment omits the board. Outside the internal scan deadline, failure of an explicitly selected board or a traversal error fails the request. A successful scan covers only supported edges in the requested context.
 
 ## Dependency coverage
 
